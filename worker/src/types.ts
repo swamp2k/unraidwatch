@@ -138,9 +138,11 @@ export interface CompanionCapabilities {
   docker_socket?: boolean;
   templates?: boolean;
   shares?: boolean;
+  boot_config?: boolean;
   cache?: boolean;
   appdata?: boolean;
   extra_dirs?: string[];
+  allowed_paths?: string[];
   allow_reviewed_shell?: boolean;
   host_shell?: boolean;
 }

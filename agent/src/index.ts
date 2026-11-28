@@ -36,9 +36,11 @@ async function main() {
     docker_socket: dockerOk,
     templates: roots.some(r => r.id === 'templates'),
     shares: roots.some(r => r.id === 'shares'),
+    boot_config: roots.some(r => r.id === 'boot_config'),
     cache: roots.some(r => r.id === 'cache'),
     appdata: roots.some(r => r.id === 'appdata'),
     extra_dirs: roots.filter(r => r.id === 'extra').map(r => r.hostPrefix),
+    allowed_paths: roots.map(r => r.hostPrefix),
     allow_reviewed_shell: cfg.allowReviewedShell,
     host_shell: hostShellOk,
   };

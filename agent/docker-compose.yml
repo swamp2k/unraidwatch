@@ -14,6 +14,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - /boot/config/plugins/dockerMan/templates-user:/host/templates
       - /boot/config/shares:/host/shares
+      - /boot/config:/host/boot-config
       # Optional: mount only the paths you want AI Detective to inspect/clean
       - /mnt/cache:/host/cache
       - /mnt/user/appdata:/host/appdata

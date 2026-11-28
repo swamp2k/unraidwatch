@@ -66,7 +66,10 @@ function buildFixSystemPrompt(caps: CompanionCapabilities): string {
     '',
     'Important rules:',
     '- Only propose actions supported by the companion capabilities:',
-    `  docker_socket=${!!caps.docker_socket}, templates=${!!caps.templates}, shares=${!!caps.shares}, cache=${!!caps.cache}, appdata=${!!caps.appdata}, allow_reviewed_shell=${!!caps.allow_reviewed_shell}, host_shell=${!!caps.host_shell}.`,
+    `  docker_socket=${!!caps.docker_socket}, templates=${!!caps.templates}, shares=${!!caps.shares}, boot_config=${!!caps.boot_config}, cache=${!!caps.cache}, appdata=${!!caps.appdata}, allow_reviewed_shell=${!!caps.allow_reviewed_shell}, host_shell=${!!caps.host_shell}.`,
+    `  Mounted paths allowed for fs.read_file / fs.edit_file: ${(caps.allowed_paths ?? []).join(', ') || 'none'}.`,
+    '- NEVER put read-only inspection or diagnostic steps inside `submit_fix_plan`. Perform ALL inspection during the tool-calling stage using your read-only tools first, then submit ONLY concrete remediation changes in `submit_fix_plan`.',
+    '- NEVER propose `fs.edit_file` on a path outside the mounted allowed paths above. For host files outside mounted paths, use `shell.run` (creating a `.bak` copy first) if `allow_reviewed_shell && host_shell` are enabled, or put it in `manual_fallback`.',
     caps.allow_reviewed_shell && caps.host_shell
       ? '- `shell.run` executes directly on the Unraid host via nsenter: use real Unraid host paths (/boot, /mnt/cache, /mnt/user) and host tools (mover, smartctl, btrfs, virsh, sysctl, etc.).'
       : caps.allow_reviewed_shell
@@ -110,7 +113,7 @@ async function persistFixPlan(
     if (spec.requiresCapability && !caps[spec.requiresCapability]) continue;
 
     const params = s.params ?? {};
-    const risk = enforceRiskFloor(s.action_type, s.risk);
+    const risk = enforceRiskFloor(s.action_type, s.risk, params);
     const preview = buildStepPreview(s.action_type, params, fileSnapshots);
 
     inserts.push(
@@ -278,7 +281,7 @@ async function processClaudeTurn(
       messages,
       inspectionLog,
       fileSnapshots,
-      session.round >= 3,
+      session.round >= 5,
     );
     return;
   }
@@ -535,7 +538,7 @@ detectiveFix.post('/:id/advance', async (c) => {
     messages,
     inspectionLog,
     fileSnapshots,
-    session.round >= 3,
+    session.round >= 5,
   );
 
   return c.json(await loadSessionPayload(c.env, user.id, sessionId));

@@ -69,9 +69,46 @@ export const WRITE_ACTION_CATALOG: Record<string, WriteActionSpec> = {
 
 const RISK_ORDER: Record<RiskLevel, number> = { low: 0, medium: 1, high: 2 };
 
-export function enforceRiskFloor(actionType: string, aiRisk: string | undefined): RiskLevel {
+const READ_ONLY_SHELL_VERBS = new Set([
+  'cat', 'head', 'tail', 'ls', 'stat', 'file', 'grep', 'egrep', 'fgrep',
+  'wc', 'sort', 'uniq', 'cut', 'ps', 'df', 'du', 'free', 'uptime', 'lsof',
+  'echo', 'true', 'pwd', 'id', 'whoami', 'uname', 'lsblk', 'blkid', 'find',
+]);
+
+export function isReadOnlyShellCommand(cmd: string): boolean {
+  const trimmed = cmd.trim();
+  if (!trimmed) return false;
+  if (/[>\n`]|\$\(/.test(trimmed)) return false;
+  if (/\bfind\b[^;|&]*-(delete|exec)\b/i.test(trimmed)) return false;
+  if (/\bsed\b[^;|&]*\s-i\b/i.test(trimmed)) return false;
+
+  const segments = trimmed.split(/&&|\|\||[;|]/);
+  for (const seg of segments) {
+    const s = seg.trim();
+    if (!s) continue;
+    const first = s.split(/\s+/)[0] ?? '';
+    if (READ_ONLY_SHELL_VERBS.has(first)) continue;
+    if (first === 'mount' && s === 'mount') continue;
+    if (first === 'crontab' && /\b-l\b/.test(s)) continue;
+    if (first === 'zfs' && /^zfs\s+(list|get)\b/.test(s)) continue;
+    if (first === 'zpool' && /^zpool\s+(status|list)\b/.test(s)) continue;
+    if (first === 'smartctl' && /^smartctl\s+(-a|-H)\b/.test(s)) continue;
+    if (first === 'fuser' && /^fuser\s+-v(m)?\b/.test(s)) continue;
+    return false;
+  }
+  return true;
+}
+
+export function enforceRiskFloor(
+  actionType: string,
+  aiRisk: string | undefined,
+  params?: Record<string, unknown>,
+): RiskLevel {
   const spec = WRITE_ACTION_CATALOG[actionType];
-  const minRisk: RiskLevel = spec?.minRisk ?? 'high';
+  let minRisk: RiskLevel = spec?.minRisk ?? 'high';
+  if (actionType === 'shell.run' && isReadOnlyShellCommand(String(params?.command ?? ''))) {
+    minRisk = 'low';
+  }
   const normalized: RiskLevel =
     aiRisk === 'low' || aiRisk === 'medium' || aiRisk === 'high' ? aiRisk : 'high';
   return RISK_ORDER[normalized] >= RISK_ORDER[minRisk] ? normalized : minRisk;
@@ -214,7 +251,7 @@ export function getReadToolsForCapabilities(caps: CompanionCapabilities): Claude
     });
   }
 
-  if (caps.cache || caps.appdata || (caps.extra_dirs && caps.extra_dirs.length > 0)) {
+  if (caps.boot_config || caps.cache || caps.appdata || (caps.extra_dirs && caps.extra_dirs.length > 0)) {
     tools.push(
       {
         name: 'companion_disk_usage',

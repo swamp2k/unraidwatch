@@ -582,6 +582,7 @@ function CompanionConfig() {
       - /var/run/docker.sock:/var/run/docker.sock
       - /boot/config/plugins/dockerMan/templates-user:/host/templates
       - /boot/config/shares:/host/shares
+      - /boot/config:/host/boot-config
       - /mnt/cache:/host/cache
       - /mnt/user/appdata:/host/appdata`;
 
@@ -604,7 +605,7 @@ function CompanionConfig() {
             <strong>{data.agent.name}</strong> · v{data.agent.version ?? '?'} · last seen {when(data.agent.last_seen_at)}
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {(['docker_socket', 'templates', 'shares', 'cache', 'appdata', 'allow_reviewed_shell', 'host_shell'] as const).map(k => (
+            {(['docker_socket', 'templates', 'shares', 'boot_config', 'cache', 'appdata', 'allow_reviewed_shell', 'host_shell'] as const).map(k => (
               <span key={k} className={`badge ${caps[k] ? 'badge-ok' : 'badge-stopped'}`}>
                 {k}: {caps[k] ? 'yes' : 'no'}
               </span>

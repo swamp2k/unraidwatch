@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentConfig } from './config.js';
 
-export type RootId = 'templates' | 'shares' | 'cache' | 'appdata' | 'extra';
+export type RootId = 'templates' | 'shares' | 'boot_config' | 'cache' | 'appdata' | 'extra';
 
 export interface RootMapping {
   id: RootId;
@@ -18,12 +18,13 @@ export interface SafePathResult {
   root: RootMapping;
 }
 
-export function discoverRoots(cfg: Pick<AgentConfig, 'templatesDir' | 'sharesDir' | 'cacheDir' | 'appdataDir' | 'extraAllowedDirs'>): RootMapping[] {
+export function discoverRoots(cfg: Pick<AgentConfig, 'templatesDir' | 'sharesDir' | 'bootConfigDir' | 'cacheDir' | 'appdataDir' | 'extraAllowedDirs'>): RootMapping[] {
   const candidates: Array<{ id: RootId; hostPrefix: string; containerDir: string; cleanable: boolean }> = [
-    { id: 'templates', hostPrefix: '/boot/config/plugins/dockerMan/templates-user', containerDir: cfg.templatesDir, cleanable: false },
-    { id: 'shares',    hostPrefix: '/boot/config/shares',                           containerDir: cfg.sharesDir,    cleanable: false },
-    { id: 'cache',     hostPrefix: '/mnt/cache',                                    containerDir: cfg.cacheDir,     cleanable: true },
-    { id: 'appdata',   hostPrefix: '/mnt/user/appdata',                             containerDir: cfg.appdataDir,   cleanable: true },
+    { id: 'templates',   hostPrefix: '/boot/config/plugins/dockerMan/templates-user', containerDir: cfg.templatesDir,  cleanable: false },
+    { id: 'shares',      hostPrefix: '/boot/config/shares',                           containerDir: cfg.sharesDir,     cleanable: false },
+    { id: 'boot_config', hostPrefix: '/boot/config',                                  containerDir: cfg.bootConfigDir, cleanable: false },
+    { id: 'cache',       hostPrefix: '/mnt/cache',                                    containerDir: cfg.cacheDir,      cleanable: true },
+    { id: 'appdata',     hostPrefix: '/mnt/user/appdata',                             containerDir: cfg.appdataDir,    cleanable: true },
   ];
 
   for (const extra of cfg.extraAllowedDirs) {
@@ -43,6 +44,36 @@ export function discoverRoots(cfg: Pick<AgentConfig, 'templatesDir' | 'sharesDir
       // Directory not mounted or inaccessible
     }
   }
+
+  const bootRoot = roots.find(r => r.id === 'boot_config');
+  if (bootRoot) {
+    if (!roots.some(r => r.id === 'templates')) {
+      const sub = path.join(bootRoot.realDir, 'plugins', 'dockerMan', 'templates-user');
+      if (fs.existsSync(sub) && fs.statSync(sub).isDirectory()) {
+        roots.push({
+          id: 'templates',
+          hostPrefix: '/boot/config/plugins/dockerMan/templates-user',
+          containerDir: sub,
+          realDir: fs.realpathSync(sub),
+          cleanable: false,
+        });
+      }
+    }
+    if (!roots.some(r => r.id === 'shares')) {
+      const sub = path.join(bootRoot.realDir, 'shares');
+      if (fs.existsSync(sub) && fs.statSync(sub).isDirectory()) {
+        roots.push({
+          id: 'shares',
+          hostPrefix: '/boot/config/shares',
+          containerDir: sub,
+          realDir: fs.realpathSync(sub),
+          cleanable: false,
+        });
+      }
+    }
+  }
+
+  roots.sort((a, b) => b.hostPrefix.length - a.hostPrefix.length);
   return roots;
 }
 
@@ -114,6 +145,14 @@ export function resolveSafePath(
 
     const relFromRoot = path.relative(root.realDir, realPath).replace(/\\/g, '/');
     const logicalPath = relFromRoot ? `${root.hostPrefix}/${relFromRoot}` : root.hostPrefix;
+
+    if (
+      logicalPath.startsWith('/boot/config/') &&
+      (/(^|\/)(shadow|passwd|smbpasswd|ssh|ssl|wireguard)(\/|$)/i.test(logicalPath.slice('/boot/config/'.length)) ||
+        /\.key$/i.test(logicalPath))
+    ) {
+      throw new Error(`Access to sensitive /boot/config file is blocked: ${logicalPath}`);
+    }
 
     return { realPath, logicalPath, root };
   }

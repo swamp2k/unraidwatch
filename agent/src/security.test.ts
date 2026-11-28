@@ -20,6 +20,7 @@ describe('security.resolveSafePath', () => {
       const roots = discoverRoots({
         templatesDir: templates,
         sharesDir: path.join(tmp, 'missing-shares'),
+        bootConfigDir: path.join(tmp, 'missing-boot-config'),
         cacheDir: cache,
         appdataDir: path.join(tmp, 'missing-appdata'),
         extraAllowedDirs: [],
@@ -55,6 +56,37 @@ describe('security.resolveSafePath', () => {
         cleanableOnly: true,
       });
       assert.equal(cleanOk.logicalPath, '/mnt/cache/plex-transcode');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves /boot/config files and blocks sensitive credentials/keys', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uw-bootcfg-'));
+    try {
+      const bootCfg = path.join(tmp, 'boot-config');
+      fs.mkdirSync(path.join(bootCfg, 'plugins', 'dynamix'), { recursive: true });
+      fs.mkdirSync(path.join(bootCfg, 'ssh'), { recursive: true });
+      fs.writeFileSync(path.join(bootCfg, 'plugins', 'dynamix', 'mover.cron'), '0 * * * * /usr/local/sbin/mover');
+      fs.writeFileSync(path.join(bootCfg, 'shadow'), 'secret');
+      fs.writeFileSync(path.join(bootCfg, 'Pro.key'), 'key');
+      fs.writeFileSync(path.join(bootCfg, 'ssh', 'id_ed25519'), 'privkey');
+
+      const roots = discoverRoots({
+        templatesDir: path.join(tmp, 'missing-templates'),
+        sharesDir: path.join(tmp, 'missing-shares'),
+        bootConfigDir: bootCfg,
+        cacheDir: path.join(tmp, 'missing-cache'),
+        appdataDir: path.join(tmp, 'missing-appdata'),
+        extraAllowedDirs: [],
+      });
+
+      const ok = resolveSafePath('/boot/config/plugins/dynamix/mover.cron', roots, { mustExist: true });
+      assert.equal(ok.root.id, 'boot_config');
+
+      assert.throws(() => resolveSafePath('/boot/config/shadow', roots, { mustExist: true }), /sensitive/i);
+      assert.throws(() => resolveSafePath('/boot/config/Pro.key', roots, { mustExist: true }), /sensitive/i);
+      assert.throws(() => resolveSafePath('/boot/config/ssh/id_ed25519', roots, { mustExist: true }), /sensitive/i);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

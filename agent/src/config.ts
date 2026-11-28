@@ -4,6 +4,7 @@ export interface AgentConfig {
   dockerSocket: string;
   templatesDir: string;
   sharesDir: string;
+  bootConfigDir: string;
   cacheDir: string;
   appdataDir: string;
   extraAllowedDirs: string[];
@@ -35,6 +36,7 @@ export function loadConfig(): AgentConfig {
     dockerSocket: process.env.DOCKER_SOCKET?.trim() || '/var/run/docker.sock',
     templatesDir: process.env.TEMPLATES_DIR?.trim() || '/host/templates',
     sharesDir: process.env.SHARES_DIR?.trim() || '/host/shares',
+    bootConfigDir: process.env.BOOT_CONFIG_DIR?.trim() || '/host/boot-config',
     cacheDir: process.env.CACHE_DIR?.trim() || '/host/cache',
     appdataDir: process.env.APPDATA_DIR?.trim() || '/host/appdata',
     extraAllowedDirs: extraRaw ? extraRaw.split(',').map(s => s.trim()).filter(Boolean) : [],

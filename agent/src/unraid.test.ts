@@ -21,6 +21,7 @@ describe('unraid handlers', () => {
       const roots = discoverRoots({
         templatesDir: templates,
         sharesDir: path.join(tmp, 'shares'),
+        bootConfigDir: path.join(tmp, 'boot-config'),
         cacheDir: cache,
         appdataDir: path.join(tmp, 'appdata'),
         extraAllowedDirs: [],
