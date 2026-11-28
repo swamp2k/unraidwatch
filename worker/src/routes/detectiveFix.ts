@@ -340,8 +340,8 @@ async function loadSessionPayload(env: Env, userId: string, sessionId: string) {
 detectiveFix.get('/by-finding', async (c) => {
   const user = c.get('user');
   const invId = c.req.query('investigation_id') ?? '';
-  const idx = parseInt(c.req.query('finding_index') ?? '-1', 10);
-  if (!invId || idx < 0) return c.json({ error: 'Invalid query.' }, 400);
+  const idx = parseInt(c.req.query('finding_index') ?? '-99', 10);
+  if (!invId || Number.isNaN(idx) || idx < -1) return c.json({ error: 'Invalid query.' }, 400);
 
   const row = await c.env.DB.prepare(
     `SELECT id FROM detective_fix_sessions
@@ -364,7 +364,7 @@ detectiveFix.post('/start', async (c) => {
 
   const [invRow, serverRow, configRow, companion] = await Promise.all([
     c.env.DB.prepare(`SELECT * FROM detective_investigations WHERE id = ? AND user_id = ?`)
-      .bind(investigation_id, user.id).first<{ problem: string; summary: string; root_cause: string; findings: string }>(),
+      .bind(investigation_id, user.id).first<{ problem: string; summary: string; root_cause: string; evidence: string; findings: string }>(),
     c.env.DB.prepare(`SELECT url, api_key FROM servers WHERE user_id = ?`).bind(user.id).first<{ url: string; api_key: string }>(),
     c.env.DB.prepare(`SELECT * FROM ai_configs WHERE user_id = ?`).bind(user.id).first<AIConfig>(),
     getUserCompanionStatus(c.env, user.id),
@@ -380,34 +380,56 @@ detectiveFix.post('/start', async (c) => {
   }
 
   const findings = JSON.parse(invRow.findings) as Array<{ issue: string; cause: string; fix: string }>;
-  const finding = findings[finding_index];
-  if (!finding) return c.json({ error: 'Finding not found.' }, 404);
+  const isWhole = finding_index === -1;
+  const finding = isWhole ? null : findings[finding_index];
+  if (!isWhole && !finding) return c.json({ error: 'Finding not found.' }, 404);
 
   const [serverApiKey, aiApiKey] = await Promise.all([
     decrypt(serverRow.api_key, c.env),
     decrypt(configRow.api_key, c.env),
   ]);
 
-  const initialMessages = [
-    {
-      role: 'user',
-      content: [
-        `Original problem: "${invRow.problem}"`,
-        `Investigation summary: ${invRow.summary}`,
-        `Root cause: ${invRow.root_cause}`,
-        `\nTarget finding to remediate:`,
-        `- Issue: ${finding.issue}`,
-        `- Cause: ${finding.cause}`,
-        `- Suggested fix: ${finding.fix}`,
-        `\nInspect the live system with your read-only tools, then call submit_fix_plan.`,
-      ].join('\n'),
-    },
-  ];
+  let promptContent = '';
+  let findingJson = '';
+
+  if (isWhole) {
+    const resolvedRes = await c.env.DB.prepare(
+      `SELECT finding_index FROM detective_finding_states WHERE investigation_id = ? AND user_id = ? AND resolved = 1`,
+    ).bind(investigation_id, user.id).all<{ finding_index: number }>();
+    const resolvedSet = new Set(resolvedRes.results.map(r => r.finding_index));
+    const evidence = JSON.parse(invRow.evidence ?? '[]') as string[];
+
+    promptContent = [
+      `Original problem: "${invRow.problem}"`,
+      `Investigation summary: ${invRow.summary}`,
+      `Root cause: ${invRow.root_cause}`,
+      evidence.length ? `\nEvidence:\n${evidence.map(e => `- ${e}`).join('\n')}` : '',
+      `\nFindings:`,
+      ...findings.map((f, i) => `[${i}] ${resolvedSet.has(i) ? '[already resolved] ' : '[unresolved] '}${f.issue}\n  Cause: ${f.cause}\n  Suggested fix: ${f.fix}`),
+      `\nMultiple findings often share a single root cause. Deduplicate overlapping findings and produce ONE coordinated, properly ordered remediation plan addressing the underlying cause.`,
+      `Inspect the live system with your read-only tools, then call submit_fix_plan.`,
+    ].filter(Boolean).join('\n');
+    findingJson = JSON.stringify({ whole_investigation: true, problem: invRow.problem, findings });
+  } else {
+    promptContent = [
+      `Original problem: "${invRow.problem}"`,
+      `Investigation summary: ${invRow.summary}`,
+      `Root cause: ${invRow.root_cause}`,
+      `\nTarget finding to remediate:`,
+      `- Issue: ${finding!.issue}`,
+      `- Cause: ${finding!.cause}`,
+      `- Suggested fix: ${finding!.fix}`,
+      `\nInspect the live system with your read-only tools, then call submit_fix_plan.`,
+    ].join('\n');
+    findingJson = JSON.stringify(finding);
+  }
+
+  const initialMessages = [{ role: 'user', content: promptContent }];
 
   await c.env.DB.prepare(
     `INSERT INTO detective_fix_sessions (user_id, investigation_id, finding_index, finding_json, messages_json)
      VALUES (?, ?, ?, ?, ?)`,
-  ).bind(user.id, investigation_id, finding_index, JSON.stringify(finding), JSON.stringify(initialMessages)).run();
+  ).bind(user.id, investigation_id, finding_index, findingJson, JSON.stringify(initialMessages)).run();
 
   const session = await c.env.DB.prepare(
     `SELECT * FROM detective_fix_sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT 1`,
@@ -712,17 +734,35 @@ detectiveFix.post('/:id/verify', async (c) => {
     getContainers(serverRow.url, serverApiKey),
   ]);
 
-  const finding = JSON.parse(session.finding_json) as { issue: string; cause: string };
-  const prompt = [
-    `Verify whether the following Unraid issue is now resolved:`,
-    `Issue: ${finding.issue}`,
-    `Cause: ${finding.cause}`,
-    `\nExecuted steps:`,
-    ...stepsRes.results.map(s => `- ${s.title}: ${s.status} ${s.error ? `(error: ${s.error})` : ''}`),
-    `\nLive stats: ${stats.status === 'fulfilled' ? JSON.stringify(stats.value) : 'unavailable'}`,
-    `Running containers: ${containers.status === 'fulfilled' ? containers.value.filter(ct => ct.status === 'running').map(ct => ct.name).join(', ') : 'unavailable'}`,
-    `\nRespond ONLY with JSON: { "resolved": boolean, "summary": "<1-2 sentence verification>" }`,
-  ].join('\n');
+  const parsedFinding = JSON.parse(session.finding_json) as {
+    whole_investigation?: boolean;
+    problem?: string;
+    findings?: Array<{ issue: string; cause: string }>;
+    issue?: string;
+    cause?: string;
+  };
+  const isWhole = session.finding_index === -1 && Array.isArray(parsedFinding.findings);
+  const prompt = isWhole
+    ? [
+        `Verify whether the following Unraid investigation and its findings are now resolved:`,
+        `Problem: ${parsedFinding.problem ?? ''}`,
+        ...parsedFinding.findings!.map((f, i) => `[${i}] ${f.issue} — ${f.cause}`),
+        `\nExecuted steps:`,
+        ...stepsRes.results.map(s => `- ${s.title}: ${s.status} ${s.error ? `(error: ${s.error})` : ''}`),
+        `\nLive stats: ${stats.status === 'fulfilled' ? JSON.stringify(stats.value) : 'unavailable'}`,
+        `Running containers: ${containers.status === 'fulfilled' ? containers.value.filter(ct => ct.status === 'running').map(ct => ct.name).join(', ') : 'unavailable'}`,
+        `\nRespond ONLY with JSON: { "resolved": boolean, "resolved_finding_indices": number[], "summary": "<1-2 sentence verification>" }`,
+      ].join('\n')
+    : [
+        `Verify whether the following Unraid issue is now resolved:`,
+        `Issue: ${parsedFinding.issue ?? ''}`,
+        `Cause: ${parsedFinding.cause ?? ''}`,
+        `\nExecuted steps:`,
+        ...stepsRes.results.map(s => `- ${s.title}: ${s.status} ${s.error ? `(error: ${s.error})` : ''}`),
+        `\nLive stats: ${stats.status === 'fulfilled' ? JSON.stringify(stats.value) : 'unavailable'}`,
+        `Running containers: ${containers.status === 'fulfilled' ? containers.value.filter(ct => ct.status === 'running').map(ct => ct.name).join(', ') : 'unavailable'}`,
+        `\nRespond ONLY with JSON: { "resolved": boolean, "summary": "<1-2 sentence verification>" }`,
+      ].join('\n');
 
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
@@ -741,28 +781,49 @@ detectiveFix.post('/:id/verify', async (c) => {
     }),
   });
 
-  let verification = { resolved: false, summary: 'Verification check completed.' };
+  let verification: { resolved: boolean; resolved_finding_indices?: number[]; summary: string } = {
+    resolved: false,
+    summary: 'Verification check completed.',
+  };
   if (res.ok) {
     const data = await res.json() as { content: Array<{ text?: string }> };
     const raw = '{' + (data.content[0]?.text ?? '}');
     try {
       const start = raw.indexOf('{');
       const end = raw.lastIndexOf('}');
-      verification = JSON.parse(raw.slice(start, end + 1)) as { resolved: boolean; summary: string };
+      verification = JSON.parse(raw.slice(start, end + 1)) as typeof verification;
     } catch { /* keep default */ }
   }
+
+  let resolvedIndices: number[] = [];
+  if (isWhole) {
+    const maxIdx = parsedFinding.findings!.length - 1;
+    const rawIndices = Array.isArray(verification.resolved_finding_indices)
+      ? verification.resolved_finding_indices.filter(i => Number.isInteger(i) && i >= 0 && i <= maxIdx)
+      : [];
+    resolvedIndices = rawIndices.length > 0
+      ? rawIndices
+      : (verification.resolved ? parsedFinding.findings!.map((_, i) => i) : []);
+  } else {
+    resolvedIndices = verification.resolved ? [session.finding_index] : [];
+  }
+  verification.resolved_finding_indices = resolvedIndices;
 
   await c.env.DB.prepare(
     `UPDATE detective_fix_sessions SET verification_json = ?, updated_at = unixepoch() WHERE id = ?`,
   ).bind(JSON.stringify(verification), sessionId).run();
 
-  if (verification.resolved) {
-    await c.env.DB.prepare(
-      `INSERT INTO detective_finding_states (investigation_id, finding_index, user_id, resolved, resolved_at, fix_session_id)
-       VALUES (?, ?, ?, 1, unixepoch(), ?)
-       ON CONFLICT (investigation_id, finding_index) DO UPDATE SET
-         resolved = 1, resolved_at = unixepoch(), fix_session_id = excluded.fix_session_id`,
-    ).bind(session.investigation_id, session.finding_index, user.id, sessionId).run();
+  if (resolvedIndices.length > 0) {
+    await c.env.DB.batch(
+      resolvedIndices.map(idx =>
+        c.env.DB.prepare(
+          `INSERT INTO detective_finding_states (investigation_id, finding_index, user_id, resolved, resolved_at, fix_session_id)
+           VALUES (?, ?, ?, 1, unixepoch(), ?)
+           ON CONFLICT (investigation_id, finding_index) DO UPDATE SET
+             resolved = 1, resolved_at = unixepoch(), fix_session_id = excluded.fix_session_id`,
+        ).bind(session.investigation_id, idx, user.id, sessionId),
+      ),
+    );
   }
 
   return c.json(await loadSessionPayload(c.env, user.id, sessionId));

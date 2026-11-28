@@ -249,6 +249,35 @@ export function getReadToolsForCapabilities(caps: CompanionCapabilities): Claude
     );
   }
 
+  if (caps.host_shell) {
+    tools.push(
+      {
+        name: 'companion_host_cron_list',
+        description: 'Read Unraid host cron schedules (/etc/cron.d, root crontab, and plugin .cron files).',
+        input_schema: { type: 'object', properties: {} },
+      },
+      {
+        name: 'companion_host_mover_config',
+        description: 'Read Unraid Mover config (share.cfg, ca.mover.tuning.cfg) and active mover processes.',
+        input_schema: { type: 'object', properties: {} },
+      },
+      {
+        name: 'companion_host_zfs_info',
+        description: 'Read ZFS pool status and dataset mountpoints/usage on the Unraid host.',
+        input_schema: { type: 'object', properties: {} },
+      },
+      {
+        name: 'companion_host_open_files',
+        description: 'List processes holding open file handles on an Unraid /mnt/... path (via lsof/fuser).',
+        input_schema: {
+          type: 'object',
+          properties: { path: { type: 'string', description: 'Unraid /mnt/... path' } },
+          required: ['path'],
+        },
+      },
+    );
+  }
+
   return tools;
 }
 
@@ -305,4 +334,8 @@ export const READ_TOOL_TO_COMPANION_ACTION: Record<string, string> = {
   companion_disk_usage: 'fs.disk_usage',
   companion_list_dir: 'fs.list_dir',
   companion_read_file: 'fs.read_file',
+  companion_host_cron_list: 'host.cron_list',
+  companion_host_mover_config: 'host.mover_config',
+  companion_host_zfs_info: 'host.zfs_info',
+  companion_host_open_files: 'host.open_files',
 };

@@ -329,13 +329,23 @@ function ResultCard({ inv, checked, onToggleCheck, onOpen, onFix, onReassess }: 
               </span>
             )}
           </div>
-          <button
-            className="btn-ghost"
-            style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}
-            onClick={() => exportInvestigation(inv)}
-          >
-            <Download size={13} /> Export MD
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              type="button"
+              className="btn-primary"
+              style={{ fontSize: 12, padding: '5px 12px', display: 'flex', alignItems: 'center', gap: 5 }}
+              onClick={() => onFix(-1)}
+            >
+              <Wrench size={13} /> Fix Issue
+            </button>
+            <button
+              className="btn-ghost"
+              style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 5 }}
+              onClick={() => exportInvestigation(inv)}
+            >
+              <Download size={13} /> Export MD
+            </button>
+          </div>
         </div>
         <p style={{ fontSize: 15, lineHeight: 1.6, marginBottom: 12 }}>{inv.summary}</p>
         {inv.root_cause && (
@@ -617,12 +627,14 @@ export function Detective() {
       )}
 
       {/* Fix drawer */}
-      {fixIndex !== null && activeInv?.findings?.[fixIndex] && (
+      {fixIndex !== null && activeInv && (fixIndex === -1 || !!activeInv.findings?.[fixIndex]) && (
         <FixDrawer
           investigationId={activeInv.id}
           findingIndex={fixIndex}
-          findingIssue={activeInv.findings[fixIndex].issue}
-          onResolved={() => toggleCheck(activeInv.id, fixIndex, true)}
+          findingIssue={fixIndex === -1 ? activeInv.problem : activeInv.findings[fixIndex]!.issue}
+          onResolved={(indices) => {
+            for (const idx of indices) toggleCheck(activeInv.id, idx, true);
+          }}
           onClose={() => setFixIndex(null)}
         />
       )}

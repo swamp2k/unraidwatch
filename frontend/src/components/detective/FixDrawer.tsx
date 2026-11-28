@@ -29,7 +29,7 @@ interface FixSession {
   inspection_log: string[];
   plan_summary: string | null;
   manual_fallback: string | null;
-  verification: { resolved: boolean; summary: string } | null;
+  verification: { resolved: boolean; resolved_finding_indices?: number[]; summary: string } | null;
   error: string | null;
 }
 
@@ -56,7 +56,7 @@ export function FixDrawer({
   investigationId: string;
   findingIndex: number;
   findingIssue: string;
-  onResolved: () => void;
+  onResolved: (resolvedIndices: number[]) => void;
   onClose: () => void;
 }) {
   const [data, setData] = useState<FixPayload | null>(null);
@@ -196,8 +196,11 @@ export function FixDrawer({
     try {
       const next = await api.post<FixPayload>(`/api/detective/fix/${data.session.id}/verify`);
       setData(next);
-      if (next.session?.verification?.resolved) {
-        onResolved();
+      const v = next.session?.verification;
+      if (v?.resolved_finding_indices?.length) {
+        onResolved(v.resolved_finding_indices);
+      } else if (v?.resolved && findingIndex >= 0) {
+        onResolved([findingIndex]);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Verification failed.');
@@ -225,8 +228,8 @@ export function FixDrawer({
         {/* Header */}
         <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
           <Wrench size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-          <div style={{ flex: 1, fontWeight: 600, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            Fix: {findingIssue}
+          <div style={{ flex: 1, fontWeight: 600, fontSize: 14, marginLeft: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {findingIndex === -1 ? `Fix Issue: ${findingIssue}` : `Fix: ${findingIssue}`}
           </div>
           {session && session.status !== 'inspecting' && session.status !== 'executing' && (
             <button

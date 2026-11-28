@@ -2,6 +2,7 @@ import type { AgentConfig } from './config.js';
 import type { RootMapping } from './security.js';
 import * as docker from './docker.js';
 import * as unraid from './unraid.js';
+import * as hostInspect from './hostInspect.js';
 import { runReviewedShell } from './shell.js';
 
 export interface AgentJob {
@@ -22,6 +23,10 @@ const READ_ACTIONS = new Set([
   'fs.list_dir',
   'fs.disk_usage',
   'fs.read_file',
+  'host.cron_list',
+  'host.mover_config',
+  'host.zfs_info',
+  'host.open_files',
 ]);
 
 export async function executeJob(
@@ -61,6 +66,18 @@ export async function executeJob(
       return unraid.diskUsage(String(p.path ?? ''), roots, p.max_depth !== undefined ? Number(p.max_depth) : 2);
     case 'fs.read_file':
       return unraid.readFile(String(p.path ?? ''), roots);
+    case 'host.cron_list':
+      if (!hostShellAvailable) throw new Error('Host inspection requires host_shell (privileged + --pid=host).');
+      return hostInspect.hostCronList();
+    case 'host.mover_config':
+      if (!hostShellAvailable) throw new Error('Host inspection requires host_shell (privileged + --pid=host).');
+      return hostInspect.hostMoverConfig();
+    case 'host.zfs_info':
+      if (!hostShellAvailable) throw new Error('Host inspection requires host_shell (privileged + --pid=host).');
+      return hostInspect.hostZfsInfo();
+    case 'host.open_files':
+      if (!hostShellAvailable) throw new Error('Host inspection requires host_shell (privileged + --pid=host).');
+      return hostInspect.hostOpenFiles(String(p.path ?? ''));
 
     // ── Write actions (require job.kind === 'write') ──────────────────────────
     case 'docker.prune': {
