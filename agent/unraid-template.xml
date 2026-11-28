@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>unraidwatch-agent</Name>
+  <Repository>ghcr.io/swamp2k/unraidwatch-agent:latest</Repository>
+  <Registry>https://ghcr.io</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Overview>Lightweight outbound-only companion agent for UnraidWatch AI Detective remediation.</Overview>
+  <Category>Tools:System</Category>
+  <Config Name="UNRAIDWATCH_URL" Target="UNRAIDWATCH_URL" Default="" Mode="" Description="Your UnraidWatch API/Worker URL" Type="Variable" Display="always" Required="true" Mask="false"/>
+  <Config Name="AGENT_TOKEN" Target="AGENT_TOKEN" Default="" Mode="" Description="Agent token generated in UnraidWatch Settings → Companion" Type="Variable" Display="always" Required="true" Mask="true"/>
+  <Config Name="ALLOW_REVIEWED_SHELL" Target="ALLOW_REVIEWED_SHELL" Default="false" Mode="" Description="Allow reviewed shell commands after explicit approval (true/false)" Type="Variable" Display="always" Required="false" Mask="false"/>
+  <Config Name="Docker Socket" Target="/var/run/docker.sock" Default="/var/run/docker.sock" Mode="rw" Description="Docker Engine socket" Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Unraid Templates" Target="/host/templates" Default="/boot/config/plugins/dockerMan/templates-user" Mode="rw" Description="Unraid Docker XML templates" Type="Path" Display="always" Required="false" Mask="false"/>
+  <Config Name="Share Configs" Target="/host/shares" Default="/boot/config/shares" Mode="rw" Description="Unraid share config files" Type="Path" Display="always" Required="false" Mask="false"/>
+  <Config Name="Cache Pool" Target="/host/cache" Default="/mnt/cache" Mode="rw" Description="Optional: cache pool mount for disk usage and targeted cleanup" Type="Path" Display="always" Required="false" Mask="false"/>
+  <Config Name="Appdata" Target="/host/appdata" Default="/mnt/user/appdata" Mode="rw" Description="Optional: appdata mount for container config inspection/edits" Type="Path" Display="always" Required="false" Mask="false"/>
+</Container>

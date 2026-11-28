@@ -367,16 +367,41 @@ detective.get('/history', async (c) => {
 
 detective.get('/history/:id', async (c) => {
   const user = c.get('user');
+  const invId = c.req.param('id');
   const row = await c.env.DB.prepare(
     'SELECT * FROM detective_investigations WHERE id = ? AND user_id = ?'
-  ).bind(c.req.param('id'), user.id).first<{ evidence: string; findings: string; data_collected: string }>();
+  ).bind(invId, user.id).first<{ evidence: string; findings: string; data_collected: string }>();
   if (!row) return c.json({ error: 'Not found' }, 404);
+
+  const statesRes = await c.env.DB.prepare(
+    'SELECT finding_index FROM detective_finding_states WHERE investigation_id = ? AND user_id = ? AND resolved = 1'
+  ).bind(invId, user.id).all<{ finding_index: number }>();
+
   return c.json({
     ...row,
     evidence: JSON.parse(row.evidence),
     findings: JSON.parse(row.findings),
     data_collected: JSON.parse(row.data_collected),
+    resolved_indices: statesRes.results.map(r => r.finding_index),
   });
+});
+
+detective.patch('/history/:id/findings/:index', async (c) => {
+  const user = c.get('user');
+  const invId = c.req.param('id');
+  const index = parseInt(c.req.param('index'), 10);
+  if (Number.isNaN(index) || index < 0) return c.json({ error: 'Invalid finding index' }, 400);
+
+  const { resolved } = await c.req.json<{ resolved: boolean }>();
+  await c.env.DB.prepare(
+    `INSERT INTO detective_finding_states (investigation_id, finding_index, user_id, resolved, resolved_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (investigation_id, finding_index) DO UPDATE SET
+       resolved = excluded.resolved,
+       resolved_at = excluded.resolved_at`
+  ).bind(invId, index, user.id, resolved ? 1 : 0, resolved ? Math.floor(Date.now() / 1000) : null).run();
+
+  return c.json({ ok: true });
 });
 
 detective.delete('/history/:id', async (c) => {

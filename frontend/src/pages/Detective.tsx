@@ -3,8 +3,9 @@ import { TopBar } from '../components/layout/TopBar';
 import { api } from '../lib/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { formatDate } from '../lib/format';
-import { Trash2, Download, X, Send, CheckCircle2, Circle, ChevronLeft, ChevronRight, RotateCcw, MessageSquare } from 'lucide-react';
+import { Trash2, Download, X, Send, CheckCircle2, Circle, ChevronLeft, ChevronRight, RotateCcw, MessageSquare, Wrench } from 'lucide-react';
 import { exportInvestigation } from '../lib/export';
+import { FixDrawer } from '../components/detective/FixDrawer';
 
 interface Finding {
   issue: string;
@@ -21,6 +22,7 @@ interface Investigation {
   evidence: string[];
   findings: Finding[];
   data_collected: string[];
+  resolved_indices?: number[];
   created_at: number;
 }
 
@@ -248,12 +250,13 @@ function FindingOverlay({
 
 // ── Finding card ──────────────────────────────────────────────────────────────
 
-function FindingCard({ finding, index, checked, onToggleCheck, onOpen }: {
+function FindingCard({ finding, index, checked, onToggleCheck, onOpen, onFix }: {
   finding: Finding;
   index: number;
   checked: boolean;
   onToggleCheck: (i: number) => void;
   onOpen: (i: number) => void;
+  onFix: (i: number) => void;
 }) {
   return (
     <div
@@ -280,10 +283,22 @@ function FindingCard({ finding, index, checked, onToggleCheck, onOpen }: {
         <p style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 0, lineHeight: 1.5 }}>{finding.cause}</p>
       </div>
 
-      {/* Open indicator */}
-      <div style={{ color: 'var(--accent)', flexShrink: 0, alignSelf: 'center', fontSize: 12, display: 'flex', alignItems: 'center', gap: 3 }}>
-        <MessageSquare size={13} />
-        <span>Chat</span>
+      {/* Actions */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, alignSelf: 'center' }}>
+        <button
+          type="button"
+          className="btn-ghost"
+          style={{ fontSize: 12, padding: '4px 10px', display: 'flex', alignItems: 'center', gap: 4, color: 'var(--accent)', borderColor: 'rgba(99,102,241,0.35)' }}
+          onClick={e => { e.stopPropagation(); onFix(index); }}
+          title="Inspect & fix this issue"
+        >
+          <Wrench size={12} />
+          <span>Fix</span>
+        </button>
+        <div style={{ color: 'var(--text-muted)', fontSize: 12, display: 'flex', alignItems: 'center', gap: 3, padding: '4px 6px' }}>
+          <MessageSquare size={13} />
+          <span>Chat</span>
+        </div>
       </div>
     </div>
   );
@@ -291,11 +306,12 @@ function FindingCard({ finding, index, checked, onToggleCheck, onOpen }: {
 
 // ── Result card ───────────────────────────────────────────────────────────────
 
-function ResultCard({ inv, checked, onToggleCheck, onOpen, onReassess }: {
+function ResultCard({ inv, checked, onToggleCheck, onOpen, onFix, onReassess }: {
   inv: Investigation;
   checked: Set<number>;
   onToggleCheck: (i: number) => void;
   onOpen: (i: number) => void;
+  onFix: (i: number) => void;
   onReassess: () => void;
 }) {
   const resolvedCount = checked.size;
@@ -362,6 +378,7 @@ function ResultCard({ inv, checked, onToggleCheck, onOpen, onReassess }: {
                 checked={checked.has(i)}
                 onToggleCheck={onToggleCheck}
                 onOpen={onOpen}
+                onFix={onFix}
               />
             ))}
           </div>
@@ -397,6 +414,7 @@ export function Detective() {
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [overlayIndex, setOverlayIndex] = useState<number | null>(null);
+  const [fixIndex, setFixIndex] = useState<number | null>(null);
 
   const { data: history = [] } = useQuery<Investigation[]>({
     queryKey: ['detective-history'],
@@ -417,20 +435,24 @@ export function Detective() {
   function getChecked(invId: string | undefined): Set<number> {
     if (!invId) return new Set();
     if (checkedMap.has(invId)) return checkedMap.get(invId)!;
-    // lazy-load from localStorage
+    if (activeInv?.id === invId && activeInv.resolved_indices?.length) {
+      return new Set(activeInv.resolved_indices);
+    }
     return loadChecked(invId);
   }
 
-  function toggleCheck(invId: string, i: number) {
+  function toggleCheck(invId: string, i: number, forceValue?: boolean) {
+    const cur = checkedMap.get(invId) ?? getChecked(invId);
+    const nextVal = forceValue !== undefined ? forceValue : !cur.has(i);
     setCheckedMap(prev => {
       const map = new Map(prev);
-      const cur = map.get(invId) ?? loadChecked(invId);
       const next = new Set(cur);
-      next.has(i) ? next.delete(i) : next.add(i);
+      nextVal ? next.add(i) : next.delete(i);
       saveChecked(invId, next);
       map.set(invId, next);
       return map;
     });
+    void api.patch(`/api/detective/history/${invId}/findings/${i}`, { resolved: nextVal }).catch(() => {});
   }
 
   const investigate = useMutation({
@@ -540,6 +562,7 @@ export function Detective() {
             checked={getChecked(activeInv.id)}
             onToggleCheck={i => toggleCheck(activeInv.id, i)}
             onOpen={i => setOverlayIndex(i)}
+            onFix={i => setFixIndex(i)}
             onReassess={handleReassess}
           />
         )}
@@ -590,6 +613,17 @@ export function Detective() {
           onToggleResolved={() => toggleCheck(activeInv.id, overlayIndex)}
           onNavigate={delta => setOverlayIndex(i => i !== null ? i + delta : null)}
           onClose={() => setOverlayIndex(null)}
+        />
+      )}
+
+      {/* Fix drawer */}
+      {fixIndex !== null && activeInv?.findings?.[fixIndex] && (
+        <FixDrawer
+          investigationId={activeInv.id}
+          findingIndex={fixIndex}
+          findingIssue={activeInv.findings[fixIndex].issue}
+          onResolved={() => toggleCheck(activeInv.id, fixIndex, true)}
+          onClose={() => setFixIndex(null)}
         />
       )}
     </>

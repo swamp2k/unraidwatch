@@ -517,12 +517,157 @@ function IntegrationsConfig() {
   );
 }
 
+function CompanionConfig() {
+  const qc = useQueryClient();
+  const { data, isLoading } = useQuery<{
+    online: boolean;
+    agent: {
+      id: string;
+      name: string;
+      version: string | null;
+      last_seen_at: number | null;
+      capabilities: Record<string, unknown>;
+    } | null;
+    tokens: Array<{
+      id: string;
+      name: string;
+      hint: string;
+      last_seen_at: number | null;
+      revoked_at: number | null;
+      created_at: number;
+    }>;
+    api_url: string;
+  }>({
+    queryKey: ['companion-status'],
+    queryFn: () => api.get('/api/companion/status'),
+    refetchInterval: 10_000,
+  });
+
+  const [name, setName] = useState('Unraid Companion');
+  const [issued, setIssued] = useState<string | null>(null);
+  const [msg, setMsg] = useState('');
+
+  const create = useMutation({
+    mutationFn: () => api.post<{ token: string }>('/api/companion/tokens', { name }),
+    onSuccess: (res) => {
+      setIssued(res.token);
+      setMsg('');
+      void qc.invalidateQueries({ queryKey: ['companion-status'] });
+    },
+    onError: (e: Error) => setMsg(e.message),
+  });
+
+  const revoke = useMutation({
+    mutationFn: (id: string) => api.delete(`/api/companion/tokens/${id}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['companion-status'] }),
+    onError: (e: Error) => setMsg(e.message),
+  });
+
+  if (isLoading) return <div className="card" style={{ maxWidth: 680, color: 'var(--text-muted)', fontSize: 13 }}>Loading…</div>;
+
+  const caps = data?.agent?.capabilities ?? {};
+  const composeSnippet = `services:
+  unraidwatch-agent:
+    image: ghcr.io/swamp2k/unraidwatch-agent:latest
+    container_name: unraidwatch-agent
+    restart: unless-stopped
+    environment:
+      UNRAIDWATCH_URL: "${data?.api_url ?? 'https://your-unraidwatch-worker.workers.dev'}"
+      AGENT_TOKEN: "${issued ?? 'uwag_paste_your_token_here'}"
+      ALLOW_REVIEWED_SHELL: "false"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /boot/config/plugins/dockerMan/templates-user:/host/templates
+      - /boot/config/shares:/host/shares
+      - /mnt/cache:/host/cache
+      - /mnt/user/appdata:/host/appdata`;
+
+  return (
+    <div className="card" style={{ maxWidth: 680 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+        <h3 style={{ fontWeight: 600 }}>Companion Agent</h3>
+        <span className={`badge ${data?.online ? 'badge-ok' : 'badge-stopped'}`}>
+          {data?.online ? 'Online' : 'Offline'}
+        </span>
+      </div>
+      <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 16 }}>
+        Outbound-only Docker container on Unraid that lets AI Detective inspect container configs, XML templates,
+        and apply user-approved fixes without exposing any inbound ports.
+      </p>
+
+      {data?.agent && (
+        <div style={{ background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 12, marginBottom: 18, fontSize: 12.5 }}>
+          <div style={{ marginBottom: 6 }}>
+            <strong>{data.agent.name}</strong> · v{data.agent.version ?? '?'} · last seen {when(data.agent.last_seen_at)}
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {(['docker_socket', 'templates', 'shares', 'cache', 'appdata', 'allow_reviewed_shell'] as const).map(k => (
+              <span key={k} className={`badge ${caps[k] ? 'badge-ok' : 'badge-stopped'}`}>
+                {k}: {caps[k] ? 'yes' : 'no'}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <form onSubmit={(e: FormEvent) => { e.preventDefault(); create.mutate(); }}>
+        <div className="form-row"><label>Agent Name</label><input value={name} onChange={e => setName(e.target.value)} /></div>
+        <div className="form-actions">
+          <button type="submit" className="btn-primary" disabled={create.isPending}>{create.isPending ? 'Creating…' : 'Create agent token'}</button>
+        </div>
+      </form>
+
+      {issued && (
+        <div style={{ marginTop: 16, padding: 14, border: '1px solid var(--accent)', borderRadius: 8 }}>
+          <div style={{ fontWeight: 500, fontSize: 14, marginBottom: 6 }}>Copy this token now</div>
+          <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10 }}>
+            Shown once and cannot be recovered. Paste it into your Unraid container&apos;s <code>AGENT_TOKEN</code> env var.
+          </p>
+          <code style={{ display: 'block', wordBreak: 'break-all', fontSize: 12, marginBottom: 10 }}>{issued}</code>
+          <button type="button" className="btn-ghost" onClick={() => setIssued(null)}>Done</button>
+        </div>
+      )}
+
+      {msg && <p style={{ color: 'var(--danger)', fontSize: 13, marginTop: 12 }}>{msg}</p>}
+
+      <div style={{ marginTop: 20 }}>
+        <div style={{ fontWeight: 500, fontSize: 13, marginBottom: 8 }}>Docker Compose</div>
+        <pre style={{ fontSize: 11.5, padding: 12, margin: 0 }}>{composeSnippet}</pre>
+      </div>
+
+      <div style={{ marginTop: 24, paddingTop: 20, borderTop: '1px solid var(--border)' }}>
+        <div style={{ fontWeight: 500, fontSize: 14, marginBottom: 12 }}>Agent tokens</div>
+        {(data?.tokens ?? []).length === 0 && <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No tokens yet.</p>}
+        {(data?.tokens ?? []).map(t => (
+          <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 14, opacity: t.revoked_at ? 0.5 : 1 }}>
+                {t.name} <span style={{ color: 'var(--text-muted)' }}>· uwag_{t.hint}…</span>
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                created {when(t.created_at)} · last seen {when(t.last_seen_at)}
+                {t.revoked_at && ` · revoked ${when(t.revoked_at)}`}
+              </div>
+            </div>
+            {!t.revoked_at && (
+              <button type="button" className="btn-ghost" disabled={revoke.isPending} onClick={() => revoke.mutate(t.id)}>
+                Revoke
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const settingsTabs = [
   { to: '/settings/server',        label: 'Server' },
   { to: '/settings/ai',            label: 'AI Provider' },
   { to: '/settings/notifications', label: 'Notifications' },
   { to: '/settings/retention',     label: 'Retention' },
   { to: '/settings/integrations',  label: 'Integrations' },
+  { to: '/settings/companion',     label: 'Companion' },
 ];
 
 export function Settings() {
@@ -543,6 +688,7 @@ export function Settings() {
           <Route path="notifications" element={<NotificationConfig />} />
           <Route path="retention"     element={<RetentionConfig />} />
           <Route path="integrations"  element={<IntegrationsConfig />} />
+          <Route path="companion"     element={<CompanionConfig />} />
           <Route path="*"             element={<ServerConfig />} />
         </Routes>
       </div>

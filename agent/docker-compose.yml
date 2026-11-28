@@ -1,0 +1,16 @@
+services:
+  unraidwatch-agent:
+    image: ghcr.io/swamp2k/unraidwatch-agent:latest
+    container_name: unraidwatch-agent
+    restart: unless-stopped
+    environment:
+      UNRAIDWATCH_URL: "https://your-unraidwatch-worker.workers.dev"
+      AGENT_TOKEN: "uwag_paste_your_token_here"
+      ALLOW_REVIEWED_SHELL: "false"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /boot/config/plugins/dockerMan/templates-user:/host/templates
+      - /boot/config/shares:/host/shares
+      # Optional: mount only the paths you want AI Detective to inspect/clean
+      - /mnt/cache:/host/cache
+      - /mnt/user/appdata:/host/appdata

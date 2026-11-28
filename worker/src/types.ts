@@ -133,3 +133,93 @@ export interface UserRow {
   push_alerts: number;
   alert_min_severity: string;
 }
+
+export interface CompanionCapabilities {
+  docker_socket?: boolean;
+  templates?: boolean;
+  shares?: boolean;
+  cache?: boolean;
+  appdata?: boolean;
+  extra_dirs?: string[];
+  allow_reviewed_shell?: boolean;
+}
+
+export interface CompanionAgent {
+  id: string;
+  user_id: string;
+  name: string;
+  token_prefix: string;
+  version: string | null;
+  capabilities_json: string;
+  last_seen_at: number | null;
+  revoked_at: number | null;
+  created_at: number;
+}
+
+export interface CompanionJob {
+  id: string;
+  user_id: string;
+  agent_id: string;
+  session_id: string | null;
+  step_id: string | null;
+  tool_use_id: string | null;
+  kind: 'read' | 'write';
+  action_type: string;
+  params_json: string;
+  status: 'pending' | 'claimed' | 'succeeded' | 'failed' | 'expired';
+  result_json: string | null;
+  error: string | null;
+  created_at: number;
+  claimed_at: number | null;
+  completed_at: number | null;
+  expires_at: number;
+}
+
+export interface FixSession {
+  id: string;
+  user_id: string;
+  investigation_id: string;
+  finding_index: number;
+  finding_json: string;
+  status: 'inspecting' | 'ready' | 'executing' | 'verifying' | 'completed' | 'failed' | 'cancelled';
+  round: number;
+  messages_json: string;
+  inspection_log_json: string;
+  file_snapshots_json: string;
+  plan_summary: string | null;
+  manual_fallback: string | null;
+  verification_json: string | null;
+  error: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface FixStep {
+  id: string;
+  session_id: string;
+  step_order: number;
+  action_type: string;
+  params_json: string;
+  title: string;
+  rationale: string;
+  impact: string;
+  risk: 'low' | 'medium' | 'high';
+  reversible: number;
+  rollback_hint: string | null;
+  preview_diff: string | null;
+  backup_path: string | null;
+  status: 'pending' | 'approved' | 'running' | 'succeeded' | 'failed' | 'skipped' | 'rolled_back';
+  output_text: string | null;
+  error: string | null;
+  approved_at: number | null;
+  completed_at: number | null;
+}
+
+export interface FindingState {
+  investigation_id: string;
+  finding_index: number;
+  user_id: string;
+  resolved: number;
+  resolved_at: number | null;
+  fix_session_id: string | null;
+}
