@@ -5,7 +5,8 @@
   <Registry>https://ghcr.io</Registry>
   <Network>bridge</Network>
   <Privileged>false</Privileged>
-  <Overview>Lightweight outbound-only companion agent for UnraidWatch AI Detective remediation.</Overview>
+  <ExtraParams></ExtraParams>
+  <Overview>Lightweight outbound-only companion agent for UnraidWatch AI Detective remediation. To enable host-level reviewed shell execution via nsenter, set Privileged=true, ExtraParams=--pid=host, and ALLOW_REVIEWED_SHELL=true.</Overview>
   <Category>Tools:System</Category>
   <Config Name="UNRAIDWATCH_URL" Target="UNRAIDWATCH_URL" Default="" Mode="" Description="Your UnraidWatch API/Worker URL" Type="Variable" Display="always" Required="true" Mask="false"/>
   <Config Name="AGENT_TOKEN" Target="AGENT_TOKEN" Default="" Mode="" Description="Agent token generated in UnraidWatch Settings → Companion" Type="Variable" Display="always" Required="true" Mask="true"/>

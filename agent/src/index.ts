@@ -2,6 +2,7 @@ import { loadConfig } from './config.js';
 import { discoverRoots } from './security.js';
 import { pingDocker } from './docker.js';
 import { executeJob, type AgentJob } from './handlers.js';
+import { probeHostShell } from './shell.js';
 
 async function apiFetch<T>(
   baseUrl: string,
@@ -29,6 +30,7 @@ async function main() {
   const cfg = loadConfig();
   const roots = discoverRoots(cfg);
   const dockerOk = await pingDocker(cfg.dockerSocket);
+  const hostShellOk = await probeHostShell();
 
   const capabilities = {
     docker_socket: dockerOk,
@@ -38,6 +40,7 @@ async function main() {
     appdata: roots.some(r => r.id === 'appdata'),
     extra_dirs: roots.filter(r => r.id === 'extra').map(r => r.hostPrefix),
     allow_reviewed_shell: cfg.allowReviewedShell,
+    host_shell: hostShellOk,
   };
 
   console.log('[unraidwatch-agent] starting v' + cfg.agentVersion);
@@ -80,7 +83,7 @@ async function main() {
         fastPollUntil = Date.now() + 60_000;
         console.log(`[unraidwatch-agent] executing ${job.kind} job ${job.id} (${job.action_type})`);
         try {
-          const result = await executeJob(job, cfg, roots);
+          const result = await executeJob(job, cfg, roots, hostShellOk);
           await apiFetch(cfg.unraidwatchUrl, cfg.agentToken, `/api/agent/jobs/${job.id}/result`, {
             method: 'POST',
             body: JSON.stringify({ status: 'succeeded', result }),

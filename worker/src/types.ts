@@ -142,6 +142,7 @@ export interface CompanionCapabilities {
   appdata?: boolean;
   extra_dirs?: string[];
   allow_reviewed_shell?: boolean;
+  host_shell?: boolean;
 }
 
 export interface CompanionAgent {

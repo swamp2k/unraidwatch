@@ -28,6 +28,7 @@ export async function executeJob(
   job: AgentJob,
   cfg: AgentConfig,
   roots: RootMapping[],
+  hostShellAvailable = false,
 ): Promise<unknown> {
   const p = job.params ?? {};
 
@@ -122,7 +123,7 @@ export async function executeJob(
       return runReviewedShell(cfg, roots, {
         command: String(p.command ?? ''),
         cwd: p.cwd ? String(p.cwd) : undefined,
-      });
+      }, hostShellAvailable);
 
     default:
       throw new Error(`Unknown action_type: ${job.action_type}`);

@@ -66,7 +66,12 @@ function buildFixSystemPrompt(caps: CompanionCapabilities): string {
     '',
     'Important rules:',
     '- Only propose actions supported by the companion capabilities:',
-    `  docker_socket=${!!caps.docker_socket}, templates=${!!caps.templates}, shares=${!!caps.shares}, cache=${!!caps.cache}, appdata=${!!caps.appdata}, allow_reviewed_shell=${!!caps.allow_reviewed_shell}.`,
+    `  docker_socket=${!!caps.docker_socket}, templates=${!!caps.templates}, shares=${!!caps.shares}, cache=${!!caps.cache}, appdata=${!!caps.appdata}, allow_reviewed_shell=${!!caps.allow_reviewed_shell}, host_shell=${!!caps.host_shell}.`,
+    caps.allow_reviewed_shell && caps.host_shell
+      ? '- `shell.run` executes directly on the Unraid host via nsenter: use real Unraid host paths (/boot, /mnt/cache, /mnt/user) and host tools (mover, smartctl, btrfs, virsh, sysctl, etc.).'
+      : caps.allow_reviewed_shell
+        ? '- `shell.run` executes inside the Alpine companion container (no host_shell/nsenter): mounted host directories are at /host/templates, /host/shares, /host/cache, /host/appdata.'
+        : '',
     '- For Unraid Docker container config/mount/env/memory/log-limit changes, ALWAYS patch the Unraid XML template (`unraid.patch_template`) AND recreate the container (`docker.recreate_container`), so Unraid WebGUI does not overwrite the fix later.',
     '- When using `unraid.patch_template` or `fs.edit_file`, pass exact `replacements: [{ find, replace }]` copied verbatim from the file you read, plus `expected_sha256` if available.',
     '- Only use `shell.run` if `allow_reviewed_shell` is true AND no structured primitive can do the job.',

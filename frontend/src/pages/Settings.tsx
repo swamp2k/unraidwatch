@@ -571,6 +571,9 @@ function CompanionConfig() {
     image: ghcr.io/swamp2k/unraidwatch-agent:latest
     container_name: unraidwatch-agent
     restart: unless-stopped
+    # Uncomment both lines below + set ALLOW_REVIEWED_SHELL="true" to run approved shell commands on the Unraid host via nsenter
+    # privileged: true
+    # pid: host
     environment:
       UNRAIDWATCH_URL: "${data?.api_url ?? 'https://your-unraidwatch-worker.workers.dev'}"
       AGENT_TOKEN: "${issued ?? 'uwag_paste_your_token_here'}"
@@ -601,7 +604,7 @@ function CompanionConfig() {
             <strong>{data.agent.name}</strong> · v{data.agent.version ?? '?'} · last seen {when(data.agent.last_seen_at)}
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {(['docker_socket', 'templates', 'shares', 'cache', 'appdata', 'allow_reviewed_shell'] as const).map(k => (
+            {(['docker_socket', 'templates', 'shares', 'cache', 'appdata', 'allow_reviewed_shell', 'host_shell'] as const).map(k => (
               <span key={k} className={`badge ${caps[k] ? 'badge-ok' : 'badge-stopped'}`}>
                 {k}: {caps[k] ? 'yes' : 'no'}
               </span>
