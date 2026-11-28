@@ -24,6 +24,8 @@ jobs:
         run: cd frontend && npm ci
       - name: Build
         run: cd frontend && npm run build
+        env:
+          VITE_API_URL: ${{ secrets.VITE_API_URL }}
       - name: Deploy to Cloudflare Pages
         run: cd frontend && npx wrangler pages deploy dist --project-name unraidwatch
         env:
