@@ -15,3 +15,10 @@
   - Daily briefing cron (`0 7 * * *`) currently only logs matching `briefing_schedules` rows rather than delivering briefings.
 - **Next steps**:
   - Review and merge `chore/unify-agent-docs` into `main` when ready.
+
+## 2026-11-30 — Supervisor review corrections
+- **Agent used:** Claude Opus 5.5 (Supervisor)
+- **Summary of changes:**
+  - Restored the rule that `sendEmail` must not throw, noting the known gap in the code (not fixed here).
+- **Gotchas/Decisions:** Applied after owner review; documentation only.
+- **Next steps:** Review and merge `chore/unify-agent-docs`.

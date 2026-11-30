@@ -153,7 +153,7 @@ The token alone decides which UnraidWatch account a consumer may read. Never mat
 
 - **Encryption**: All API keys stored AES-256-GCM encrypted — see `worker/src/services/encryption.ts`. Decrypt in Worker memory only; never expose to client.
 - **Types**: `worker/src/types.ts` is the single source of truth — update `ServerConfig`, `UserRow`, `MonitorEvent`, etc. here when adding DB columns.
-- **Notifications**: `sendEmail` (`worker/src/services/emailService.ts`, logs on non-OK HTTP response) and `sendPushToUser` (`worker/src/services/webPush.ts`, non-fatal, prunes 404/410 subscriptions). Check `user.email_alerts` / `user.push_alerts` flags before calling.
+- **Notifications**: `sendEmail` (`worker/src/services/emailService.ts`) and `sendPushToUser` (`worker/src/services/webPush.ts`, prunes 404/410 subscriptions) must both be non-fatal: log on failure, don't throw. Known gap: `sendEmail` logs non-OK responses but does not yet catch a rejected `fetch`. Check `user.email_alerts` / `user.push_alerts` flags before calling.
 - **Monitor cooldowns**: Docker and log monitors use `last_fired_at` + `cooldown_s` to suppress repeated alerts. Follow the same pattern in new monitors.
 - **Companion agent**: Outbound-pull polling only (`agent/` authenticates with `uwag_` tokens via `/api/agent/*` and executes scoped read/write jobs for AI Detective remediation). Manage tokens under Settings → Companion (`/settings/companion`).
 - **Frontend theming**: CSS variables only in `frontend/src/index.css` (no Tailwind). `TopBar.tsx` sets `data-theme="dark"|"light"` on `<html>`.
