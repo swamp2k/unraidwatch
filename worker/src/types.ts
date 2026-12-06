@@ -226,3 +226,45 @@ export interface FindingState {
   resolved_at: number | null;
   fix_session_id: string | null;
 }
+
+export type McpScope = 'read' | 'detective' | 'shell';
+
+export interface McpBreakGlassSession {
+  id: string;
+  user_id: string;
+  token_id: string | null;
+  reason: string;
+  max_commands: number;
+  commands_used: number;
+  created_at: number;
+  expires_at: number;
+  revoked_at: number | null;
+}
+
+export interface McpUnlockRequest {
+  id: string;
+  user_id: string;
+  token_id: string;
+  command: string;
+  reason: string;
+  action_token_hash: string;
+  status: 'pending' | 'approved' | 'denied' | 'expired';
+  break_glass_session_id: string | null;
+  created_at: number;
+  expires_at: number;
+  resolved_at: number | null;
+}
+
+export interface McpAuditLogEntry {
+  id: string;
+  user_id: string;
+  token_id: string;
+  break_glass_session_id: string | null;
+  tool_name: string;
+  arguments_json: string;
+  decision: 'allowed' | 'denied_scope' | 'denied_locked' | 'blocked_security' | 'error';
+  exit_code: number | null;
+  output_preview: string | null;
+  duration_ms: number | null;
+  created_at: number;
+}

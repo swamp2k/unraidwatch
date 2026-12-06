@@ -16,6 +16,11 @@ interface StoredSubscription {
   auth: string;
 }
 
+export interface PushAction {
+  action: string;
+  title: string;
+}
+
 export interface PushNotification {
   title: string;
   body: string;
@@ -23,6 +28,12 @@ export interface PushNotification {
   url?: string;
   /** Coalesce notifications that share a tag. */
   tag?: string;
+  /** Optional interactive action buttons handled by push-sw.js. */
+  actions?: PushAction[];
+  /** Keep notification visible on screen until user interacts. */
+  requireInteraction?: boolean;
+  /** Arbitrary metadata passed through to the service worker. */
+  data?: Record<string, unknown>;
 }
 
 // ── encoding helpers ──────────────────────────────────────────────────────

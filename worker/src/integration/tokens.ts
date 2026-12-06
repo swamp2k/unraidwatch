@@ -1,5 +1,22 @@
-import type { Env } from '../types';
+import type { Env, McpScope } from '../types';
 import { IntegrationError } from './contract';
+
+const VALID_SCOPES: readonly McpScope[] = ['read', 'detective', 'shell'];
+
+export function parseScopes(scopeStr: string | null | undefined): McpScope[] {
+  const raw = (scopeStr ?? 'read')
+    .split(',')
+    .map(s => s.trim())
+    .filter((s): s is McpScope => (VALID_SCOPES as readonly string[]).includes(s));
+  const set = new Set<McpScope>(raw.length > 0 ? raw : ['read']);
+  set.add('read');
+  return VALID_SCOPES.filter(s => set.has(s));
+}
+
+export function formatScopes(scopes: string[] | undefined): string {
+  if (!Array.isArray(scopes) || scopes.length === 0) return 'read';
+  return parseScopes(scopes.join(',')).join(',');
+}
 
 /**
  * Integration tokens for machine-to-machine consumers (Nexus today).
@@ -61,12 +78,14 @@ export async function createToken(
   userId: string,
   name: string,
   consumer = 'nexus',
+  scope = 'read',
 ): Promise<{ raw: string; row: IntegrationTokenRow }> {
   const raw = generateRawToken();
+  const normalizedScope = formatScopes(scope.split(','));
   const id = await env.DB.prepare(
-    `INSERT INTO integration_tokens (user_id, name, consumer, token_hash, token_prefix)
-     VALUES (?, ?, ?, ?, ?) RETURNING id`
-  ).bind(userId, name, consumer, await hashToken(raw), tokenHint(raw)).first<{ id: string }>();
+    `INSERT INTO integration_tokens (user_id, name, consumer, token_hash, token_prefix, scope)
+     VALUES (?, ?, ?, ?, ?, ?) RETURNING id`
+  ).bind(userId, name, consumer, await hashToken(raw), tokenHint(raw), normalizedScope).first<{ id: string }>();
 
   const row = await env.DB.prepare(
     `SELECT id, user_id, name, consumer, token_prefix, scope, last_used_at, revoked_at, created_at
@@ -100,15 +119,18 @@ export async function revokeToken(env: Env, userId: string, tokenId: string): Pr
  * which UnraidWatch account (and therefore which Unraid server) a consumer may
  * read. Consumer-side user IDs are never trusted or matched against ours.
  */
-export async function resolveToken(env: Env, raw: unknown): Promise<{ userId: string; tokenId: string }> {
+export async function resolveToken(
+  env: Env,
+  raw: unknown,
+): Promise<{ userId: string; tokenId: string; scopes: McpScope[] }> {
   if (typeof raw !== 'string' || !raw.startsWith(TOKEN_PREFIX)) {
     throw new IntegrationError('unauthorized', 'Missing or malformed integration token.');
   }
 
   const row = await env.DB.prepare(
-    `SELECT id, user_id, last_used_at FROM integration_tokens
+    `SELECT id, user_id, scope, last_used_at FROM integration_tokens
      WHERE token_hash = ? AND revoked_at IS NULL`
-  ).bind(await hashToken(raw)).first<{ id: string; user_id: string; last_used_at: number | null }>();
+  ).bind(await hashToken(raw)).first<{ id: string; user_id: string; scope: string; last_used_at: number | null }>();
 
   if (!row) throw new IntegrationError('unauthorized', 'Integration token is unknown or revoked.');
 
@@ -123,5 +145,5 @@ export async function resolveToken(env: Env, raw: unknown): Promise<{ userId: st
     } catch { /* ignore */ }
   }
 
-  return { userId: row.user_id, tokenId: row.id };
+  return { userId: row.user_id, tokenId: row.id, scopes: parseScopes(row.scope) };
 }
