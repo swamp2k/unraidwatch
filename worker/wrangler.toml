@@ -13,6 +13,10 @@ migrations_dir = "../migrations"
 binding = "SESSIONS"
 id = "9c3d691b68ca4441b58f069e7b4d645d"
 
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "77380e5a08bf4897994528f490222153"
+
 [vars]
 ENVIRONMENT = "production"
 APP_URL = "https://unraidwatch.pages.dev"

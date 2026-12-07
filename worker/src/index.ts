@@ -30,6 +30,7 @@ import settingsRoutes from './routes/settings';
 import integrationRoutes from './routes/integrations';
 import mcpAdminRoutes from './routes/mcpAdmin';
 import { handleMcpHttpRequest } from './mcp/server';
+import { handleOAuthRequest } from './mcp/oauth';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -45,8 +46,26 @@ app.onError((err, c) => {
 
 app.use('/api/*', corsMiddleware);
 
-app.all('/mcp', (c) => handleMcpHttpRequest(c.req.raw, c.env, c.executionCtx));
-app.all('/mcp/*', (c) => handleMcpHttpRequest(c.req.raw, c.env, c.executionCtx));
+// OAuth 2.1 endpoints for MCP clients (Gemini web, etc.)
+app.all('/.well-known/*', (c) => handleOAuthRequest(c.req.raw, c.env, c.executionCtx));
+app.all('/authorize', (c) => handleOAuthRequest(c.req.raw, c.env, c.executionCtx));
+app.all('/token', (c) => handleOAuthRequest(c.req.raw, c.env, c.executionCtx));
+app.all('/register', (c) => handleOAuthRequest(c.req.raw, c.env, c.executionCtx));
+
+// /mcp supports both static `uwk_` Bearer tokens (Claude Code / Codex / CLI) and OAuth 2.1 tokens (Gemini web)
+function routeMcp(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  if (request.method === 'OPTIONS') {
+    return handleMcpHttpRequest(request, env, ctx);
+  }
+  const authHeader = request.headers.get('Authorization') ?? '';
+  if (authHeader.startsWith('Bearer uwk_')) {
+    return handleMcpHttpRequest(request, env, ctx);
+  }
+  return handleOAuthRequest(request, env, ctx);
+}
+
+app.all('/mcp', (c) => routeMcp(c.req.raw, c.env, c.executionCtx));
+app.all('/mcp/*', (c) => routeMcp(c.req.raw, c.env, c.executionCtx));
 
 app.route('/api/auth', authRoutes);
 app.route('/api/admin', adminRoutes);

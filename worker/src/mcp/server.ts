@@ -18,7 +18,7 @@ import {
 export interface McpAuthContext {
   userId: string;
   tokenId: string;
-  rawToken: string;
+  rawToken?: string;
   scopes: McpScope[];
   apiOrigin: string;
 }
@@ -66,7 +66,7 @@ function createUnraidMcpServer(env: Env, auth: McpAuthContext): McpServer {
     async ({ include_containers, include_disks }) => {
       const start = Date.now();
       try {
-        const overview = await nexusIntegration.getOverview(env, auth.rawToken);
+        const overview = await nexusIntegration.getOverviewForUser(env, auth.userId);
         const result = {
           ...overview,
           containers: include_containers ? overview.containers : `[omitted (${overview.containers.length} total)]`,
@@ -413,6 +413,28 @@ function createUnraidMcpServer(env: Env, auth: McpAuthContext): McpServer {
   return server;
 }
 
+export async function handleAuthorizedMcpRequest(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  auth: McpAuthContext,
+): Promise<Response> {
+  const handler = createMcpHandler(
+    () => createUnraidMcpServer(env, auth),
+    {
+      route: '/mcp',
+      allowedOriginHostnames: '*',
+      corsOptions: {
+        origin: '*',
+        methods: 'GET, POST, DELETE, OPTIONS',
+        headers: 'Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version',
+      },
+    },
+  );
+
+  return handler(request, env, ctx);
+}
+
 export async function handleMcpHttpRequest(
   request: Request,
   env: Env,
@@ -448,26 +470,11 @@ export async function handleMcpHttpRequest(
     });
   }
 
-  const apiOrigin = new URL(request.url).origin;
-  const handler = createMcpHandler(
-    () =>
-      createUnraidMcpServer(env, {
-        userId: resolved.userId,
-        tokenId: resolved.tokenId,
-        rawToken,
-        scopes: resolved.scopes,
-        apiOrigin,
-      }),
-    {
-      route: '/mcp',
-      allowedOriginHostnames: '*',
-      corsOptions: {
-        origin: '*',
-        methods: 'GET, POST, DELETE, OPTIONS',
-        headers: 'Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version',
-      },
-    },
-  );
-
-  return handler(request, env, ctx);
+  return handleAuthorizedMcpRequest(request, env, ctx, {
+    userId: resolved.userId,
+    tokenId: resolved.tokenId,
+    rawToken,
+    scopes: resolved.scopes,
+    apiOrigin: new URL(request.url).origin,
+  });
 }
