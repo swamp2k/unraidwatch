@@ -1,6 +1,7 @@
 export interface Env {
   DB: D1Database;
   SESSIONS: KVNamespace;
+  OAUTH_KV: KVNamespace;
   ENVIRONMENT: string;
   APP_URL: string;
   ENCRYPTION_KEY: string;

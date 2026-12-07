@@ -53,9 +53,7 @@ function temperature(value: number | null | undefined): number | null {
   return value === null || value === undefined || value === 0 ? null : value;
 }
 
-async function connect(env: Env, token: string): Promise<Connection> {
-  const { userId } = await resolveToken(env, token);
-
+async function connectByUserId(env: Env, userId: string): Promise<Connection> {
   const server = await env.DB.prepare(
     'SELECT id, label, url, api_key, offline_since FROM servers WHERE user_id = ?'
   ).bind(userId).first<ServerRow>();
@@ -72,6 +70,11 @@ async function connect(env: Env, token: string): Promise<Connection> {
   }
 
   return { server, apiKey };
+}
+
+async function connect(env: Env, token: string): Promise<Connection> {
+  const { userId } = await resolveToken(env, token);
+  return connectByUserId(env, userId);
 }
 
 /** Wrap an unraidClient call so upstream detail never leaks a stack or a key. */
@@ -161,9 +164,7 @@ export async function identify(env: Env, token: string): Promise<IntegrationIden
   };
 }
 
-export async function getOverview(env: Env, token: string): Promise<UnraidOverviewDto> {
-  const { server, apiKey } = await connect(env, token);
-
+async function buildOverview(server: ServerRow, apiKey: string): Promise<UnraidOverviewDto> {
   const cached = overviewCache.get(server.id);
   if (cached && Date.now() - cached.at < OVERVIEW_TTL_MS) return cached.value;
 
@@ -212,6 +213,16 @@ export async function getOverview(env: Env, token: string): Promise<UnraidOvervi
 
   overviewCache.set(server.id, { at: Date.now(), value });
   return value;
+}
+
+export async function getOverviewForUser(env: Env, userId: string): Promise<UnraidOverviewDto> {
+  const { server, apiKey } = await connectByUserId(env, userId);
+  return buildOverview(server, apiKey);
+}
+
+export async function getOverview(env: Env, token: string): Promise<UnraidOverviewDto> {
+  const { server, apiKey } = await connect(env, token);
+  return buildOverview(server, apiKey);
 }
 
 export async function getStats(env: Env, token: string): Promise<UnraidStatsDto> {
