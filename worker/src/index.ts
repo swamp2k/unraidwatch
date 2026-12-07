@@ -28,10 +28,13 @@ import monitorRoutes from './routes/monitors';
 import metricsRoutes from './routes/metrics';
 import settingsRoutes from './routes/settings';
 import integrationRoutes from './routes/integrations';
+import mcpAdminRoutes from './routes/mcpAdmin';
+import { handleMcpHttpRequest } from './mcp/server';
 
 const app = new Hono<{ Bindings: Env }>();
 
 app.onError((err, c) => {
+  console.error('Unhandled worker error:', err);
   const origin = c.req.header('Origin') ?? '';
   const allowed = c.env?.APP_URL ?? '';
   const res = c.json({ error: 'Internal server error' }, 500);
@@ -40,7 +43,10 @@ app.onError((err, c) => {
   return res;
 });
 
-app.use('*', corsMiddleware);
+app.use('/api/*', corsMiddleware);
+
+app.all('/mcp', (c) => handleMcpHttpRequest(c.req.raw, c.env, c.executionCtx));
+app.all('/mcp/*', (c) => handleMcpHttpRequest(c.req.raw, c.env, c.executionCtx));
 
 app.route('/api/auth', authRoutes);
 app.route('/api/admin', adminRoutes);
@@ -59,6 +65,7 @@ app.route('/api/monitors', monitorRoutes);
 app.route('/api/metrics', metricsRoutes);
 app.route('/api/settings', settingsRoutes);
 app.route('/api/integrations', integrationRoutes);
+app.route('/api/mcp', mcpAdminRoutes);
 
 app.get('/api/health', (c) => c.json({ ok: true }));
 

@@ -1,7 +1,7 @@
 import { useState, FormEvent, useEffect } from 'react';
-import { Routes, Route, NavLink } from 'react-router-dom';
+import { Routes, Route, NavLink, useSearchParams } from 'react-router-dom';
 import { TopBar } from '../components/layout/TopBar';
-import { api } from '../lib/api';
+import { api, API_BASE } from '../lib/api';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   pushSupported,
@@ -422,6 +422,7 @@ interface IntegrationToken {
   consumer: string;
   hint: string;
   scope: string;
+  scopes?: string[];
   last_used_at: number | null;
   revoked_at: number | null;
   created_at: number;
@@ -439,11 +440,21 @@ function IntegrationsConfig() {
   });
 
   const [name, setName] = useState('Nexus');
+  const [consumer, setConsumer] = useState<'nexus' | 'mcp'>('nexus');
+  const [allowDetective, setAllowDetective] = useState(false);
+  const [allowShell, setAllowShell] = useState(false);
   const [issued, setIssued] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
 
   const create = useMutation({
-    mutationFn: () => api.post<{ token: string }>('/api/integrations/tokens', { name }),
+    mutationFn: () => {
+      const scopes = ['read'];
+      if (consumer === 'mcp') {
+        if (allowDetective) scopes.push('detective');
+        if (allowShell) scopes.push('shell');
+      }
+      return api.post<{ token: string }>('/api/integrations/tokens', { name, consumer, scopes });
+    },
     onSuccess: (res) => {
       setIssued(res.token);
       setMsg('');
@@ -464,15 +475,46 @@ function IntegrationsConfig() {
 
   return (
     <div className="card" style={{ maxWidth: 640 }}>
-      <h3 style={{ fontWeight: 600, marginBottom: 4 }}>Integrations</h3>
+      <h3 style={{ fontWeight: 600, marginBottom: 4 }}>Integrations &amp; MCP Tokens</h3>
       <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 20 }}>
-        Read-only tokens that let another application — Nexus, for example — read this server&apos;s status
-        through UnraidWatch. The consumer never receives your Unraid API key, and a token can be revoked here
-        at any time. Contract v{data?.contract_version ?? 1}.
+        Bearer tokens for external apps (Nexus) and AI MCP clients. Read access is always included; MCP tokens can
+        optionally propose Detective fixes or request Break-Glass terminal commands. Contract v{data?.contract_version ?? 1}.
       </p>
 
       <form onSubmit={(e: FormEvent) => { e.preventDefault(); create.mutate(); }}>
-        <div className="form-row"><label>Name</label><input value={name} onChange={e => setName(e.target.value)} placeholder="Nexus" /></div>
+        <div className="form-row">
+          <label>Type</label>
+          <select
+            value={consumer}
+            onChange={e => {
+              const next = e.target.value as 'nexus' | 'mcp';
+              setConsumer(next);
+              if (next === 'mcp' && name === 'Nexus') {
+                setName('AI MCP Client');
+                setAllowDetective(true);
+                setAllowShell(true);
+              } else if (next === 'nexus' && name === 'AI MCP Client') {
+                setName('Nexus');
+              }
+            }}
+          >
+            <option value="nexus">Nexus (Read-only)</option>
+            <option value="mcp">MCP AI Client (Claude / Gemini / Codex)</option>
+          </select>
+        </div>
+        <div className="form-row"><label>Name</label><input value={name} onChange={e => setName(e.target.value)} placeholder={consumer === 'mcp' ? 'Gemini / Claude MCP' : 'Nexus'} /></div>
+        {consumer === 'mcp' && (
+          <div style={{ marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, textTransform: 'none', letterSpacing: 0, fontSize: 13.5, cursor: 'pointer' }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={allowDetective} onChange={e => setAllowDetective(e.target.checked)} />
+              <span><code>detective</code> — Allow AI to save remediation proposals in Detective</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, textTransform: 'none', letterSpacing: 0, fontSize: 13.5, cursor: 'pointer' }}>
+              <input type="checkbox" style={{ width: 'auto' }} checked={allowShell} onChange={e => setAllowShell(e.target.checked)} />
+              <span><code>shell</code> — Allow AI to request Break-Glass host terminal execution</span>
+            </label>
+          </div>
+        )}
         <div className="form-actions">
           <button type="submit" className="btn-primary" disabled={create.isPending}>{create.isPending ? 'Creating…' : 'Create token'}</button>
         </div>
@@ -482,7 +524,7 @@ function IntegrationsConfig() {
         <div style={{ marginTop: 16, padding: 14, border: '1px solid var(--border)', borderRadius: 8 }}>
           <div style={{ fontWeight: 500, fontSize: 14, marginBottom: 6 }}>Copy this token now</div>
           <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10 }}>
-            It is shown once and cannot be recovered. Paste it into Nexus under Unraid → Forbindelse.
+            It is shown once and cannot be recovered.
           </p>
           <code style={{ display: 'block', wordBreak: 'break-all', fontSize: 12, marginBottom: 10 }}>{issued}</code>
           <button type="button" className="btn-ghost" onClick={() => setIssued(null)}>Done</button>
@@ -501,7 +543,7 @@ function IntegrationsConfig() {
                 {t.name} <span style={{ color: 'var(--text-muted)' }}>· uwk_{t.hint}…</span>
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {t.scope} · created {when(t.created_at)} · last used {when(t.last_used_at)}
+                {t.consumer} · scopes: {t.scope} · created {when(t.created_at)} · last used {when(t.last_used_at)}
                 {t.revoked_at && ` · revoked ${when(t.revoked_at)}`}
               </div>
             </div>
@@ -665,6 +707,220 @@ function CompanionConfig() {
   );
 }
 
+interface McpStatusResponse {
+  mcp_endpoint: string;
+  active_session: {
+    id: string;
+    reason: string;
+    max_commands: number;
+    commands_used: number;
+    created_at: number;
+    expires_at: number;
+  } | null;
+  pending_unlocks: Array<{
+    id: string;
+    command: string;
+    reason: string;
+    created_at: number;
+    expires_at: number;
+  }>;
+  audit: Array<{
+    id: string;
+    tool_name: string;
+    arguments_json: string;
+    decision: string;
+    exit_code: number | null;
+    output_preview: string | null;
+    duration_ms: number | null;
+    created_at: number;
+  }>;
+}
+
+function McpTerminalConfig() {
+  const qc = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const unlockId = searchParams.get('unlock');
+  const unlockToken = searchParams.get('t');
+
+  const { data, isLoading } = useQuery<McpStatusResponse>({
+    queryKey: ['mcp-terminal-status'],
+    queryFn: () => api.get('/api/mcp/status'),
+    refetchInterval: 5_000,
+  });
+
+  const [reason, setReason] = useState('Interactive AI troubleshooting');
+  const [durationMin, setDurationMin] = useState(15);
+  const [maxCommands, setMaxCommands] = useState(15);
+  const [msg, setMsg] = useState('');
+  const [errMsg, setErrMsg] = useState('');
+
+  const arm = useMutation({
+    mutationFn: () => api.post('/api/mcp/break-glass', {
+      reason,
+      duration_min: durationMin,
+      max_commands: maxCommands,
+    }),
+    onSuccess: () => {
+      setMsg(`Break-Glass unlocked for ${durationMin} minutes.`);
+      setErrMsg('');
+      void qc.invalidateQueries({ queryKey: ['mcp-terminal-status'] });
+    },
+    onError: (e: Error) => { setErrMsg(e.message); setMsg(''); },
+  });
+
+  const kill = useMutation({
+    mutationFn: () => api.delete('/api/mcp/break-glass'),
+    onSuccess: () => {
+      setMsg('Break-Glass terminal locked.');
+      setErrMsg('');
+      void qc.invalidateQueries({ queryKey: ['mcp-terminal-status'] });
+    },
+    onError: (e: Error) => { setErrMsg(e.message); setMsg(''); },
+  });
+
+  const resolvePushUnlock = useMutation({
+    mutationFn: (decision: 'approve' | 'deny') =>
+      api.post<{ ok: boolean; decision: string }>(`/api/mcp/unlock/${unlockId}/${decision}`, {
+        token: unlockToken,
+        duration_min: 15,
+      }),
+    onSuccess: (res) => {
+      setMsg(res.decision === 'approved' ? 'One-tap request approved — terminal unlocked for 15 minutes.' : 'One-tap request denied.');
+      setErrMsg('');
+      setSearchParams({});
+      void qc.invalidateQueries({ queryKey: ['mcp-terminal-status'] });
+    },
+    onError: (e: Error) => { setErrMsg(e.message); setMsg(''); },
+  });
+
+  if (isLoading) return <div className="card" style={{ maxWidth: 720, color: 'var(--text-muted)', fontSize: 13 }}>Loading…</div>;
+
+  const active = data?.active_session;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const remainingMin = active ? Math.max(1, Math.ceil((active.expires_at - nowSec) / 60)) : 0;
+  const endpointUrl = data?.mcp_endpoint || `${API_BASE || window.location.origin}/mcp`;
+
+  const mcpClientSnippet = JSON.stringify({
+    mcpServers: {
+      unraidwatch: {
+        url: endpointUrl,
+        headers: {
+          Authorization: 'Bearer uwk_your_mcp_token_here',
+        },
+      },
+    },
+  }, null, 2);
+
+  return (
+    <div className="card" style={{ maxWidth: 720 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+        <h3 style={{ fontWeight: 600 }}>MCP AI Terminal</h3>
+        <span className={`badge ${active ? 'badge-warning' : 'badge-ok'}`}>
+          {active ? `UNLOCKED (${remainingMin}m left)` : 'LOCKED (Read-only)'}
+        </span>
+      </div>
+      <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 18 }}>
+        Connect Gemini, Claude, or Codex directly to Unraid via Streamable HTTP MCP. Read-only diagnostics work anytime;
+        raw host shell commands (<code>unraid_exec</code>) stay locked until you arm Break-Glass mode here or tap{' '}
+        <strong>Unlock 15m</strong> on the Web Push prompt sent to your phone.
+      </p>
+
+      {unlockId && unlockToken && (
+        <div style={{ padding: 14, marginBottom: 18, border: '1px solid var(--accent)', borderRadius: 8, background: 'var(--bg)' }}>
+          <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>Pending one-tap unlock request</div>
+          <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10 }}>
+            An AI client requested host terminal access on Unraid.
+          </p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="btn-primary" disabled={resolvePushUnlock.isPending} onClick={() => resolvePushUnlock.mutate('approve')}>
+              Unlock for 15m
+            </button>
+            <button type="button" className="btn-ghost" disabled={resolvePushUnlock.isPending} onClick={() => resolvePushUnlock.mutate('deny')}>
+              Deny
+            </button>
+          </div>
+        </div>
+      )}
+
+      {active ? (
+        <div style={{ padding: 14, marginBottom: 18, border: '1px solid var(--warning)', borderRadius: 8, background: 'var(--bg)' }}>
+          <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>Break-Glass Terminal Armed</div>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10 }}>
+            Reason: {active.reason} · {active.commands_used}/{active.max_commands} commands used · expires {when(active.expires_at)}
+          </div>
+          <button type="button" className="btn-danger" disabled={kill.isPending} onClick={() => kill.mutate()}>
+            {kill.isPending ? 'Locking…' : 'Lock Terminal Now'}
+          </button>
+        </div>
+      ) : (
+        <form onSubmit={(e: FormEvent) => { e.preventDefault(); arm.mutate(); }} style={{ marginBottom: 18 }}>
+          <div className="form-row">
+            <label>Reason</label>
+            <input value={reason} onChange={e => setReason(e.target.value)} placeholder="Why are you unlocking host shell?" />
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <div className="form-row" style={{ flex: 1, minWidth: 140 }}>
+              <label>Duration (minutes)</label>
+              <select value={durationMin} onChange={e => setDurationMin(Number(e.target.value))}>
+                <option value={5}>5 minutes</option>
+                <option value={15}>15 minutes</option>
+                <option value={30}>30 minutes</option>
+                <option value={60}>60 minutes</option>
+              </select>
+            </div>
+            <div className="form-row" style={{ flex: 1, minWidth: 140 }}>
+              <label>Max commands</label>
+              <select value={maxCommands} onChange={e => setMaxCommands(Number(e.target.value))}>
+                <option value={5}>5 commands</option>
+                <option value={15}>15 commands</option>
+                <option value={30}>30 commands</option>
+              </select>
+            </div>
+          </div>
+          <div className="form-actions">
+            <button type="submit" className="btn-primary" disabled={arm.isPending}>
+              {arm.isPending ? 'Unlocking…' : `Unlock AI Terminal (${durationMin}m)`}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {msg && <p style={{ color: 'var(--success)', fontSize: 13, marginBottom: 10 }}>{msg}</p>}
+      {errMsg && <p style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 10 }}>{errMsg}</p>}
+
+      <div style={{ marginTop: 18 }}>
+        <div style={{ fontWeight: 500, fontSize: 13, marginBottom: 6 }}>MCP Endpoint Config (create a <code>mcp</code> token under Integrations first)</div>
+        <pre style={{ fontSize: 11.5, padding: 12, margin: 0 }}>{mcpClientSnippet}</pre>
+      </div>
+
+      <div style={{ marginTop: 24, paddingTop: 20, borderTop: '1px solid var(--border)' }}>
+        <div style={{ fontWeight: 500, fontSize: 14, marginBottom: 10 }}>Recent MCP Audit Log</div>
+        {(data?.audit ?? []).length === 0 && (
+          <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No MCP calls recorded yet.</p>
+        )}
+        {(data?.audit ?? []).map(item => (
+          <div key={item.id} style={{ padding: '10px 0', borderBottom: '1px solid var(--border)', fontSize: 12.5 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+              <div>
+                <strong>{item.tool_name}</strong>{' '}
+                <span className={`badge ${item.decision === 'allowed' ? 'badge-ok' : 'badge-stopped'}`}>
+                  {item.decision}
+                </span>
+                {item.exit_code !== null && <span style={{ color: 'var(--text-muted)' }}> · exit {item.exit_code}</span>}
+              </div>
+              <span style={{ color: 'var(--text-muted)' }}>{when(item.created_at)}</span>
+            </div>
+            <div style={{ color: 'var(--text-muted)', marginTop: 4, wordBreak: 'break-all' }}>{item.arguments_json}</div>
+            {item.output_preview && (
+              <pre style={{ fontSize: 11, padding: 8, marginTop: 6, maxHeight: 110, overflow: 'auto' }}>{item.output_preview}</pre>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const settingsTabs = [
   { to: '/settings/server',        label: 'Server' },
   { to: '/settings/ai',            label: 'AI Provider' },
@@ -672,6 +928,7 @@ const settingsTabs = [
   { to: '/settings/retention',     label: 'Retention' },
   { to: '/settings/integrations',  label: 'Integrations' },
   { to: '/settings/companion',     label: 'Companion' },
+  { to: '/settings/mcp',           label: 'MCP Terminal' },
 ];
 
 export function Settings() {
@@ -679,7 +936,7 @@ export function Settings() {
     <>
       <TopBar title="Settings" />
       <div className="page">
-        <div className="flex gap-2 mb-4">
+        <div className="flex gap-2 mb-4" style={{ flexWrap: 'wrap' }}>
           {settingsTabs.map(t => (
             <NavLink key={t.to} to={t.to} className={({ isActive }) => isActive ? 'btn-primary' : 'btn-ghost'} style={{ fontSize: 13 }}>
               {t.label}
@@ -693,6 +950,7 @@ export function Settings() {
           <Route path="retention"     element={<RetentionConfig />} />
           <Route path="integrations"  element={<IntegrationsConfig />} />
           <Route path="companion"     element={<CompanionConfig />} />
+          <Route path="mcp"           element={<McpTerminalConfig />} />
           <Route path="*"             element={<ServerConfig />} />
         </Routes>
       </div>

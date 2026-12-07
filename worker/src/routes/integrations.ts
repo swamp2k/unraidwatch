@@ -1,16 +1,12 @@
 import { Hono } from 'hono';
 import type { Env, User } from '../types';
 import { authMiddleware } from '../middleware/auth';
-import { createToken, listTokens, revokeToken, type IntegrationTokenRow } from '../integration/tokens';
+import { createToken, listTokens, revokeToken, parseScopes, formatScopes, type IntegrationTokenRow } from '../integration/tokens';
 import { CONTRACT_VERSION } from '../integration/contract';
 
 /**
  * Settings → Integrations. Lets a signed-in user mint and revoke tokens for
- * machine consumers such as Nexus.
- *
- * These are session-authenticated management routes. The integration contract
- * itself is not served here — consumers reach it over the Service Binding
- * entrypoint in index.ts.
+ * machine consumers such as Nexus or MCP AI clients.
  */
 
 const integrations = new Hono<{ Bindings: Env; Variables: { user: User } }>();
@@ -25,6 +21,7 @@ function toPublic(row: IntegrationTokenRow) {
     consumer: row.consumer,
     hint: row.token_prefix,
     scope: row.scope,
+    scopes: parseScopes(row.scope),
     last_used_at: row.last_used_at,
     revoked_at: row.revoked_at,
     created_at: row.created_at,
@@ -45,10 +42,13 @@ integrations.get('/', async (c) => {
  */
 integrations.post('/tokens', async (c) => {
   const user = c.get('user');
-  const body = await c.req.json<{ name?: string }>().catch(() => ({} as { name?: string }));
+  const body = await c.req.json<{ name?: string; consumer?: string; scopes?: string[] }>()
+    .catch(() => ({} as { name?: string; consumer?: string; scopes?: string[] }));
   const name = (body.name ?? 'Nexus').trim().slice(0, 60) || 'Nexus';
+  const consumer = body.consumer === 'mcp' ? 'mcp' : 'nexus';
+  const scope = formatScopes(body.scopes);
 
-  const { raw, row } = await createToken(c.env, user.id, name);
+  const { raw, row } = await createToken(c.env, user.id, name, consumer, scope);
   return c.json({ token: raw, integration: toPublic(row) }, 201);
 });
 

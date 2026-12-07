@@ -132,11 +132,23 @@ agentRoutes.get('/jobs', async (c) => {
     ).bind(nextJob.id).run();
   }
 
-  const activeSession = await c.env.DB.prepare(
-    `SELECT id FROM detective_fix_sessions
-     WHERE user_id = ? AND status IN ('inspecting', 'executing', 'verifying')
-     LIMIT 1`,
-  ).bind(agent.user_id).first<{ id: string }>();
+  const [activeSession, activeBreakGlass, pendingJob] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT id FROM detective_fix_sessions
+       WHERE user_id = ? AND status IN ('inspecting', 'executing', 'verifying')
+       LIMIT 1`,
+    ).bind(agent.user_id).first<{ id: string }>(),
+    c.env.DB.prepare(
+      `SELECT id FROM mcp_break_glass_sessions
+       WHERE user_id = ? AND revoked_at IS NULL AND expires_at > unixepoch()
+       LIMIT 1`,
+    ).bind(agent.user_id).first<{ id: string }>(),
+    c.env.DB.prepare(
+      `SELECT id FROM companion_jobs
+       WHERE agent_id = ? AND status = 'pending'
+       LIMIT 1`,
+    ).bind(agent.id).first<{ id: string }>(),
+  ]);
 
   return c.json({
     job: nextJob
@@ -147,7 +159,7 @@ agentRoutes.get('/jobs', async (c) => {
           params: JSON.parse(nextJob.params_json) as Record<string, unknown>,
         }
       : null,
-    fast_poll: !!activeSession,
+    fast_poll: !!(activeSession || activeBreakGlass || pendingJob),
   });
 });
 
