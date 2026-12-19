@@ -33,3 +33,12 @@
   - If `PASEO_PROXY_KEY` is not set as a Worker secret, all requests go straight to the user's configured paid API key with zero overhead.
   - Set `PASEO_PROXY_KEY`, `CF_ACCESS_CLIENT_ID`, and `CF_ACCESS_CLIENT_SECRET` via `wrangler secret put` before deploying.
 - **Next steps:** Set the three Worker secrets on `unraidwatch-api` and push/deploy `worker/`.
+
+## 2026-12-19 — AI Provider UI Paseo status card & documentation update
+- **Agent used:** Antigravity (Gemini 4 Neon)
+- **Summary of changes:**
+  - Added `checkPaseoProxyStatus()` in `worker/src/services/paseoProxy.ts` and `GET /api/ai-config/proxy-status` in `worker/src/routes/aiConfig.ts`.
+  - Updated **Settings → AI Provider** (`frontend/src/pages/Settings.tsx`) with a live **Paseo Subscription Proxy (Primary)** status card (endpoint, active providers, default model, **Test connection** button) and labeled the form below **Paid Fallback Provider** when Paseo is configured.
+  - Created `README.md` and `docs/DECISIONS.md`, and updated `AGENTS.md` to document the Paseo proxy architecture and secrets.
+- **Gotchas / Decisions:** None; both Worker and Frontend deployed cleanly via GitHub Actions.
+- **Next steps:** Mirror the same Paseo proxy + status UI pattern into `pcwatch`.

@@ -12,7 +12,7 @@ Self-hostable monitoring dashboard for Unraid 7.2+ servers. Connects to Unraid's
 | Sessions | Cloudflare KV, binding `SESSIONS` |
 | Real-time | Server-Sent Events (Worker → browser every 5s, plus WebSocket container stats subscription to Unraid) |
 | Notifications | Email (`https://${SMTP_HOST}/api/send` HTTP relay) + Web Push (VAPID via native Web Crypto) |
-| AI | Anthropic Claude / Google Gemini / OpenAI (user-configured) |
+| AI | Paseo Subscription Proxy (`paseo-llm-proxy` via Cloudflare Tunnel, primary for Claude/OpenAI) with automatic fallback to user-configured Anthropic Claude / OpenAI / Google Gemini |
 | Companion Agent | Node 22 TypeScript service (`agent/`, Docker image on GHCR) polling `/api/agent/*` |
 | Runtime | Node 22 (managed via `.mise.toml`) |
 
