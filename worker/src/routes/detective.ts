@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Env, User, AIConfig } from '../types';
 import { authMiddleware } from '../middleware/auth';
 import { decrypt } from '../services/encryption';
+import { fetchAnthropicWithFallback } from '../services/paseoProxy';
 import {
   getStats, getContainers, getArray, getShares, getSyslog, getContainerLogs,
 } from '../services/unraidClient';
@@ -93,6 +94,7 @@ interface ClaudeResponse {
 }
 
 async function callClaude(
+  env: Env,
   apiKey: string,
   model: string,
   messages: Array<{ role: string; content: unknown }>,
@@ -106,15 +108,7 @@ async function callClaude(
   };
   if (withTools) body['tools'] = TOOLS;
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify(body),
-  });
+  const res = await fetchAnthropicWithFallback(env, apiKey, body);
   if (!res.ok) throw new Error(`Claude API error: ${res.status} ${await res.text()}`);
   return res.json() as Promise<ClaudeResponse>;
 }
@@ -227,7 +221,7 @@ detective.post('/investigate', async (c) => {
   ];
 
   const MAX_ROUNDS = 3;
-  let response = await callClaude(aiApiKey, configRow.default_model, messages);
+  let response = await callClaude(c.env, aiApiKey, configRow.default_model, messages);
 
   for (let round = 0; round < MAX_ROUNDS && response.stop_reason === 'tool_use'; round++) {
     const toolCalls = response.content.filter((b): b is Extract<ClaudeContentBlock, { type: 'tool_use' }> => b.type === 'tool_use');
@@ -243,7 +237,7 @@ detective.post('/investigate', async (c) => {
 
     messages.push({ role: 'assistant', content: response.content });
     messages.push({ role: 'user', content: toolResults });
-    response = await callClaude(aiApiKey, configRow.default_model, messages);
+    response = await callClaude(c.env, aiApiKey, configRow.default_model, messages);
   }
 
   // ── Dedicated JSON extraction call with prefill ──────────────────────────
@@ -268,8 +262,9 @@ detective.post('/investigate', async (c) => {
   messages.push({ role: 'user', content: 'Output your complete analysis now as a JSON object.' });
   messages.push({ role: 'assistant', content: '{' });
 
-  const jsonResponse = await callClaude(aiApiKey, configRow.default_model, messages, false);
-  const jsonText = '{' + (jsonResponse.content.find((b): b is Extract<ClaudeContentBlock, { type: 'text' }> => b.type === 'text')?.text ?? '');
+  const jsonResponse = await callClaude(c.env, aiApiKey, configRow.default_model, messages, false);
+  const rawJsonPart = jsonResponse.content.find((b): b is Extract<ClaudeContentBlock, { type: 'text' }> => b.type === 'text')?.text?.trim() ?? '';
+  const jsonText = rawJsonPart.startsWith('{') ? rawJsonPart : '{' + rawJsonPart;
 
   let result: DetectiveResult;
   try {
@@ -335,19 +330,11 @@ detective.post('/chat', async (c) => {
     investigation_context ? `\nOriginal investigation context:\n${investigation_context}` : '',
   ].filter(Boolean).join('\n');
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': aiApiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: configRow.default_model,
-      max_tokens: 1024,
-      system: systemPrompt,
-      messages,
-    }),
+  const res = await fetchAnthropicWithFallback(c.env, aiApiKey, {
+    model: configRow.default_model,
+    max_tokens: 1024,
+    system: systemPrompt,
+    messages,
   });
 
   if (!res.ok) throw new Error(`Claude API error: ${res.status} ${await res.text()}`);

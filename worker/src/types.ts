@@ -12,6 +12,10 @@ export interface Env {
   SMTP_PORT: string;
   SMTP_USER: string;
   SMTP_PASS: string;
+  PASEO_PROXY_URL?: string;
+  PASEO_PROXY_KEY?: string;
+  CF_ACCESS_CLIENT_ID?: string;
+  CF_ACCESS_CLIENT_SECRET?: string;
 }
 
 export interface User {

@@ -41,7 +41,7 @@ ai.post('/analyze', async (c) => {
   const decryptedKey = await decrypt(configRow.api_key, c.env);
   const config: AIConfig = { ...configRow, api_key: decryptedKey };
 
-  const analysis = await analyzeLog(config, logText.slice(0, 8000), body.model_override);
+  const analysis = await analyzeLog(config, logText.slice(0, 8000), body.model_override, c.env);
   const expiresAt = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30;
   const sourceLabel = body.hours !== undefined ? `${body.source} (last ${body.hours}h)` : body.source;
 

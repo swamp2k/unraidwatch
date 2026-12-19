@@ -1,4 +1,5 @@
-import type { AIConfig, AIAnalysis } from '../types';
+import type { AIConfig, AIAnalysis, Env } from '../types';
+import { fetchAnthropicWithFallback, fetchOpenAiWithFallback } from './paseoProxy';
 
 function parseAIJson(raw: string): AIAnalysis {
   // Strip markdown code fences that models sometimes add despite instructions
@@ -25,20 +26,12 @@ Respond ONLY with a valid JSON object in this exact shape:
 
 If logs appear healthy with no issues, return severity "ok", a positive summary, and an empty findings array.`;
 
-async function callClaude(apiKey: string, model: string, logText: string): Promise<AIAnalysis> {
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 2048,
-      system: SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: logText }],
-    }),
+async function callClaude(apiKey: string, model: string, logText: string, env?: Env): Promise<AIAnalysis> {
+  const res = await fetchAnthropicWithFallback(env, apiKey, {
+    model,
+    max_tokens: 2048,
+    system: SYSTEM_PROMPT,
+    messages: [{ role: 'user', content: logText }],
   });
   if (!res.ok) throw new Error(`Claude API error: ${res.status}`);
   const data = await res.json() as { content: Array<{ text: string }> };
@@ -59,33 +52,26 @@ async function callGemini(apiKey: string, model: string, logText: string): Promi
   return parseAIJson(data.candidates[0]!.content.parts[0]!.text);
 }
 
-async function callOpenAI(apiKey: string, model: string, logText: string): Promise<AIAnalysis> {
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: logText },
-      ],
-      response_format: { type: 'json_object' },
-    }),
+async function callOpenAI(apiKey: string, model: string, logText: string, env?: Env): Promise<AIAnalysis> {
+  const res = await fetchOpenAiWithFallback(env, apiKey, {
+    model,
+    messages: [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: logText },
+    ],
+    response_format: { type: 'json_object' },
   });
   if (!res.ok) throw new Error(`OpenAI API error: ${res.status}`);
   const data = await res.json() as { choices: Array<{ message: { content: string } }> };
   return parseAIJson(data.choices[0]!.message.content);
 }
 
-export async function analyzeLog(config: AIConfig, logText: string, modelOverride?: string): Promise<AIAnalysis> {
+export async function analyzeLog(config: AIConfig, logText: string, modelOverride?: string, env?: Env): Promise<AIAnalysis> {
   const model = modelOverride ?? config.default_model;
   switch (config.provider) {
-    case 'claude':  return callClaude(config.api_key, model, logText);
+    case 'claude':  return callClaude(config.api_key, model, logText, env);
     case 'gemini':  return callGemini(config.api_key, model, logText);
-    case 'openai':  return callOpenAI(config.api_key, model, logText);
+    case 'openai':  return callOpenAI(config.api_key, model, logText, env);
     default: throw new Error(`Unknown provider: ${config.provider}`);
   }
 }

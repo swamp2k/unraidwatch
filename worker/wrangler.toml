@@ -20,6 +20,7 @@ id = "77380e5a08bf4897994528f490222153"
 [vars]
 ENVIRONMENT = "production"
 APP_URL = "https://unraidwatch.pages.dev"
+PASEO_PROXY_URL = "https://llm.jeppesen.cc"
 
 [triggers]
 crons = [

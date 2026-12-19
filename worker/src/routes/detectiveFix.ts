@@ -4,6 +4,7 @@ import type {
 } from '../types';
 import { authMiddleware } from '../middleware/auth';
 import { decrypt } from '../services/encryption';
+import { fetchAnthropicWithFallback } from '../services/paseoProxy';
 import { getUserCompanionStatus } from '../services/companionAuth';
 import {
   getReadToolsForCapabilities,
@@ -27,6 +28,7 @@ interface ClaudeResp {
 }
 
 async function callClaudeFix(
+  env: Env,
   apiKey: string,
   model: string,
   system: string,
@@ -45,15 +47,7 @@ async function callClaudeFix(
     body.tool_choice = { type: 'tool', name: forceTool };
   }
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify(body),
-  });
+  const res = await fetchAnthropicWithFallback(env, apiKey, body);
   if (!res.ok) throw new Error(`Claude API error: ${res.status} ${await res.text()}`);
   return res.json() as Promise<ClaudeResp>;
 }
@@ -167,6 +161,7 @@ async function processClaudeTurn(
   const system = buildFixSystemPrompt(caps);
 
   const resp = await callClaudeFix(
+    env,
     aiApiKey,
     model,
     system,
@@ -205,7 +200,7 @@ async function processClaudeTurn(
   if (toolCalls.length === 0) {
     // Claude replied with text without calling submit_fix_plan — force plan submission
     messages.push({ role: 'user', content: 'Now call submit_fix_plan with your concrete steps.' });
-    const forced = await callClaudeFix(aiApiKey, model, system, messages, tools, 'submit_fix_plan');
+    const forced = await callClaudeFix(env, aiApiKey, model, system, messages, tools, 'submit_fix_plan');
     const forcedSubmit = forced.content.find(
       (b): b is Extract<ClaudeBlock, { type: 'tool_use' }> => b.type === 'tool_use' && b.name === 'submit_fix_plan',
     );
@@ -591,6 +586,7 @@ detectiveFix.post('/:id/revise', async (c) => {
   }
 
   const resp = await callClaudeFix(
+    c.env,
     aiApiKey,
     configRow.default_model,
     buildFixSystemPrompt(companion.capabilities),
@@ -767,21 +763,13 @@ detectiveFix.post('/:id/verify', async (c) => {
         `\nRespond ONLY with JSON: { "resolved": boolean, "summary": "<1-2 sentence verification>" }`,
       ].join('\n');
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': aiApiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: configRow.default_model,
-      max_tokens: 512,
-      messages: [
-        { role: 'user', content: prompt },
-        { role: 'assistant', content: '{' },
-      ],
-    }),
+  const res = await fetchAnthropicWithFallback(c.env, aiApiKey, {
+    model: configRow.default_model,
+    max_tokens: 512,
+    messages: [
+      { role: 'user', content: prompt },
+      { role: 'assistant', content: '{' },
+    ],
   });
 
   let verification: { resolved: boolean; resolved_finding_indices?: number[]; summary: string } = {
@@ -790,7 +778,8 @@ detectiveFix.post('/:id/verify', async (c) => {
   };
   if (res.ok) {
     const data = await res.json() as { content: Array<{ text?: string }> };
-    const raw = '{' + (data.content[0]?.text ?? '}');
+    const rawPart = (data.content[0]?.text ?? '}').trim();
+    const raw = rawPart.startsWith('{') ? rawPart : '{' + rawPart;
     try {
       const start = raw.indexOf('{');
       const end = raw.lastIndexOf('}');

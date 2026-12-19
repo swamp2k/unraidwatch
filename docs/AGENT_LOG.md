@@ -22,3 +22,14 @@
   - Restored the rule that `sendEmail` must not throw, noting the known gap in the code (not fixed here).
 - **Gotchas/Decisions:** Applied after owner review; documentation only.
 - **Next steps:** Review and merge `chore/unify-agent-docs`.
+
+## 2026-12-18 — Wire `paseo-llm-proxy` with automatic paid-API fallback
+- **Agent used:** Antigravity (Gemini 4 Neon)
+- **Summary of changes:**
+  - Added `worker/src/services/paseoProxy.ts` (`fetchAnthropicWithFallback`, `fetchOpenAiWithFallback`) that tries `PASEO_PROXY_URL` (`https://llm.jeppesen.cc`) with `PASEO_PROXY_KEY` + Cloudflare Access Service Token headers first, and automatically falls back to direct paid Anthropic/OpenAI APIs on any network error, timeout, or non-OK response (403/429/5xx).
+  - Wired all AI call sites (`worker/src/services/aiClient.ts`, `worker/src/routes/ai.ts`, `worker/src/routes/detective.ts`, `worker/src/routes/detectiveFix.ts`) through `paseoProxy.ts` and made prefilled JSON extraction resilient to full JSON responses from Paseo.
+  - Added `PASEO_PROXY_URL` to `worker/wrangler.toml` and optional Paseo/CF Access bindings to `worker/src/types.ts` and `AGENTS.md`.
+- **Gotchas / Decisions:**
+  - If `PASEO_PROXY_KEY` is not set as a Worker secret, all requests go straight to the user's configured paid API key with zero overhead.
+  - Set `PASEO_PROXY_KEY`, `CF_ACCESS_CLIENT_ID`, and `CF_ACCESS_CLIENT_SECRET` via `wrangler secret put` before deploying.
+- **Next steps:** Set the three Worker secrets on `unraidwatch-api` and push/deploy `worker/`.

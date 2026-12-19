@@ -116,6 +116,7 @@ Bindings in `worker/wrangler.toml`:
 Plain `[vars]` in `worker/wrangler.toml`:
 - `ENVIRONMENT` (`"production"`)
 - `APP_URL` (`"https://unraidwatch.pages.dev"`)
+- `PASEO_PROXY_URL` (`"https://llm.jeppesen.cc"`) — optional Unraid `paseo-llm-proxy` base URL (tried first before paid API keys)
 
 Secrets set via `cd worker && npx wrangler secret put <NAME>`:
 
@@ -126,6 +127,8 @@ Secrets set via `cd worker && npx wrangler secret put <NAME>`:
 | `VAPID_PRIVATE_KEY` | Web Push private key |
 | `VAPID_SUBJECT` | `mailto:` address for VAPID |
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | Email delivery |
+| `PASEO_PROXY_KEY` | Optional Bearer / `x-api-key` for `paseo-llm-proxy` (falls back to paid API key when unset or unreachable) |
+| `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` | Optional Cloudflare Access Service Token headers for `PASEO_PROXY_URL` |
 
 ## Nexus Integration (contract + transport)
 
