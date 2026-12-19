@@ -26,6 +26,79 @@ function buildPaseoHeaders(env: PaseoProxyEnv & { PASEO_PROXY_KEY: string }): Re
   return headers;
 }
 
+export interface PaseoProxyStatus {
+  configured: boolean;
+  url: string | null;
+  hasKey: boolean;
+  hasAccessToken: boolean;
+  reachable: boolean;
+  defaultModel: string | null;
+  providers: string[];
+  error: string | null;
+}
+
+export async function checkPaseoProxyStatus(env: PaseoProxyEnv): Promise<PaseoProxyStatus> {
+  const url = env.PASEO_PROXY_URL?.trim().replace(/\/+$/, '') || null;
+  const hasKey = Boolean(env.PASEO_PROXY_KEY?.trim());
+  const hasAccessToken = Boolean(env.CF_ACCESS_CLIENT_ID?.trim() && env.CF_ACCESS_CLIENT_SECRET?.trim());
+  const configured = Boolean(url && hasKey);
+
+  if (!url) {
+    return { configured: false, url: null, hasKey, hasAccessToken, reachable: false, defaultModel: null, providers: [], error: null };
+  }
+
+  try {
+    const headers: Record<string, string> = {};
+    if (hasAccessToken) {
+      headers['CF-Access-Client-Id'] = env.CF_ACCESS_CLIENT_ID!.trim();
+      headers['CF-Access-Client-Secret'] = env.CF_ACCESS_CLIENT_SECRET!.trim();
+    }
+    const res = await fetch(`${url}/health`, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) {
+      return {
+        configured,
+        url,
+        hasKey,
+        hasAccessToken,
+        reachable: false,
+        defaultModel: null,
+        providers: [],
+        error: `HTTP ${res.status}`,
+      };
+    }
+    const data = await res.json() as {
+      ok?: boolean;
+      defaultModel?: string;
+      paseo?: { ok?: boolean; providers?: string[]; error?: string };
+    };
+    return {
+      configured,
+      url,
+      hasKey,
+      hasAccessToken,
+      reachable: Boolean(data.ok && data.paseo?.ok),
+      defaultModel: data.defaultModel ?? null,
+      providers: data.paseo?.providers ?? [],
+      error: data.paseo?.error ?? null,
+    };
+  } catch (err) {
+    return {
+      configured,
+      url,
+      hasKey,
+      hasAccessToken,
+      reachable: false,
+      defaultModel: null,
+      providers: [],
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 /**
  * Call Anthropic `/v1/messages` via the Unraid `paseo-llm-proxy` first when configured,
  * and automatically fall back to the paid Anthropic API if Unraid/tunnel/proxy is unavailable,

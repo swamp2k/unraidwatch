@@ -98,10 +98,29 @@ function ServerConfig() {
   );
 }
 
+interface PaseoProxyStatus {
+  configured: boolean;
+  url: string | null;
+  hasKey: boolean;
+  hasAccessToken: boolean;
+  reachable: boolean;
+  defaultModel: string | null;
+  providers: string[];
+  error: string | null;
+}
+
 function AIConfig() {
   const { data } = useQuery<{ provider: string; default_model: string } | null>({
     queryKey: ['ai-config'],
     queryFn: () => api.get('/api/ai-config'),
+  });
+  const {
+    data: proxyStatus,
+    isFetching: proxyChecking,
+    refetch: recheckProxy,
+  } = useQuery<PaseoProxyStatus>({
+    queryKey: ['ai-proxy-status'],
+    queryFn: () => api.get('/api/ai-config/proxy-status'),
   });
   const [provider, setProvider] = useState('claude');
   const [apiKey, setApiKey] = useState('');
@@ -120,26 +139,81 @@ function AIConfig() {
 
   const save = useMutation({ mutationFn: () => api.put('/api/ai-config', { provider, api_key: apiKey, default_model: model }), onSuccess: () => setMsg('Saved.') });
 
+  const proxyBadge = !proxyStatus
+    ? { label: 'Checking…', color: 'var(--text-muted)' }
+    : proxyStatus.configured && proxyStatus.reachable
+      ? { label: 'Active (Online)', color: 'var(--success)' }
+      : proxyStatus.configured
+        ? { label: 'Offline — using fallback', color: 'var(--warning, #f59e0b)' }
+        : proxyStatus.url
+          ? { label: 'Missing Worker secret', color: 'var(--warning, #f59e0b)' }
+          : { label: 'Not configured', color: 'var(--text-muted)' };
+
   return (
-    <div className="card" style={{ maxWidth: 520 }}>
-      <h3 style={{ fontWeight: 600, marginBottom: 16 }}>AI Provider</h3>
-      <form onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }}>
-        <div className="form-row"><label>Provider</label>
-          <select value={provider} onChange={e => { setProvider(e.target.value); setModel(modelsByProvider[e.target.value]![0]!); }}>
-            <option value="claude">Anthropic Claude</option>
-            <option value="gemini">Google Gemini</option>
-            <option value="openai">OpenAI</option>
-          </select>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 520 }}>
+      {proxyStatus?.url && (
+        <div className="card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 8 }}>
+            <h3 style={{ fontWeight: 600, margin: 0 }}>Paseo Subscription Proxy (Primary)</h3>
+            <span style={{ fontSize: 12, fontWeight: 600, color: proxyBadge.color }}>
+              ● {proxyBadge.label}
+            </span>
+          </div>
+          <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 12, lineHeight: 1.5 }}>
+            {proxyStatus.configured
+              ? 'Anthropic Claude and OpenAI requests route through your Unraid Paseo subscription pool first, and automatically fall back to the paid provider below if Unraid is offline or busy.'
+              : 'PASEO_PROXY_URL is set on the Worker, but PASEO_PROXY_KEY secret is not configured yet. Requests currently go directly to the paid provider below.'}
+          </p>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 12 }}>
+            <div><strong>Endpoint:</strong> <code>{proxyStatus.url}</code></div>
+            {proxyStatus.defaultModel && (
+              <div><strong>Default model:</strong> <code>{proxyStatus.defaultModel}</code></div>
+            )}
+            {proxyStatus.providers.length > 0 && (
+              <div><strong>Paseo providers:</strong> {proxyStatus.providers.join(', ')}</div>
+            )}
+            {proxyStatus.error && !proxyStatus.reachable && (
+              <div style={{ color: 'var(--danger, #ef4444)' }}><strong>Health check:</strong> {proxyStatus.error}</div>
+            )}
+          </div>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={proxyChecking}
+            onClick={() => void recheckProxy()}
+          >
+            {proxyChecking ? 'Testing…' : 'Test connection'}
+          </button>
         </div>
-        <div className="form-row"><label>API Key</label><input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={data ? '(saved — paste new to update)' : ''} /></div>
-        <div className="form-row"><label>Default model</label>
-          <select value={model} onChange={e => setModel(e.target.value)}>
-            {(modelsByProvider[provider] ?? []).map(m => <option key={m}>{m}</option>)}
-          </select>
-        </div>
-        {msg && <p style={{ color: 'var(--success)', fontSize: 13, marginBottom: 8 }}>{msg}</p>}
-        <div className="form-actions"><button type="submit" className="btn-primary">Save</button></div>
-      </form>
+      )}
+
+      <div className="card">
+        <h3 style={{ fontWeight: 600, marginBottom: proxyStatus?.configured ? 4 : 16 }}>
+          {proxyStatus?.configured ? 'Paid Fallback Provider' : 'AI Provider'}
+        </h3>
+        {proxyStatus?.configured && (
+          <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 16 }}>
+            Used automatically if Paseo on Unraid is unreachable. {provider === 'gemini' ? 'Note: Google Gemini calls go direct (not proxied through Paseo).' : ''}
+          </p>
+        )}
+        <form onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }}>
+          <div className="form-row"><label>Provider</label>
+            <select value={provider} onChange={e => { setProvider(e.target.value); setModel(modelsByProvider[e.target.value]![0]!); }}>
+              <option value="claude">Anthropic Claude</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="openai">OpenAI</option>
+            </select>
+          </div>
+          <div className="form-row"><label>API Key</label><input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)} placeholder={data ? '(saved — paste new to update)' : ''} /></div>
+          <div className="form-row"><label>Default model</label>
+            <select value={model} onChange={e => setModel(e.target.value)}>
+              {(modelsByProvider[provider] ?? []).map(m => <option key={m}>{m}</option>)}
+            </select>
+          </div>
+          {msg && <p style={{ color: 'var(--success)', fontSize: 13, marginBottom: 8 }}>{msg}</p>}
+          <div className="form-actions"><button type="submit" className="btn-primary">Save</button></div>
+        </form>
+      </div>
     </div>
   );
 }

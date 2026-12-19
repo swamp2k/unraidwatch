@@ -2,10 +2,16 @@ import { Hono } from 'hono';
 import type { Env, User, AIConfig } from '../types';
 import { authMiddleware } from '../middleware/auth';
 import { encrypt } from '../services/encryption';
+import { checkPaseoProxyStatus } from '../services/paseoProxy';
 
 const aiConfig = new Hono<{ Bindings: Env; Variables: { user: User } }>();
 
 aiConfig.use('*', authMiddleware);
+
+aiConfig.get('/proxy-status', async (c) => {
+  const status = await checkPaseoProxyStatus(c.env);
+  return c.json(status);
+});
 
 aiConfig.get('/', async (c) => {
   const user = c.get('user');
